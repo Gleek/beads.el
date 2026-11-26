@@ -107,7 +107,6 @@ lint/byte-compilation. Documentation-only changes need a diff review and
 ## Session Completion
 
 Close completed Beads issues, record follow-up work, run relevant checks, and
-review the diff. The user has authorized committing and pushing this work to
-their fork: pull with rebase, push to `origin`, and verify a clean working tree
-and an up-to-date tracking branch. Do not push to upstream or alter unrelated
-user changes or stashes. Report what changed and how it was validated.
+review the diff. Do not commit or push without explicit user permission.
+Do not alter unrelated user changes or stashes. Report what changed and how
+it was validated.

@@ -45,7 +45,7 @@ Browse issues in a sortable, filterable table. Press `P` to toggle preview mode.
 
 ### Preview Mode
 
-Navigate issues with live preview in a side window:
+Navigate issues with a live preview in a split chosen by Emacs:
 
 ![Preview Mode](screenshots/beads-preview-mode-demo.gif)
 

@@ -456,7 +456,7 @@ Use the form editor when:
 Press =P= in the list to toggle preview mode.
 
 When enabled, moving between issues automatically shows their details
-in a side window.  This is useful for quickly reviewing multiple
+in an Emacs split.  This is useful for quickly reviewing multiple
 issues without pressing =RET= each time.
 
 Customize the delay with ~beads-preview-delay~ (default: 0.1 seconds).

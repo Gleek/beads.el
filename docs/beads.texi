@@ -902,7 +902,7 @@ You prefer seeing all information together
 Press @samp{P} in the list to toggle preview mode.
 
 When enabled, moving between issues automatically shows their details
-in a side window.  This is useful for quickly reviewing multiple
+in an Emacs split.  This is useful for quickly reviewing multiple
 issues without pressing @samp{RET} each time.
 
 Customize the delay with @code{beads-preview-delay} (default: 0.1 seconds).

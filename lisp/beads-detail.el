@@ -215,14 +215,16 @@ remain available for manual comparison in split windows."
 
 (defun beads-detail-show (issue)
   "Display ISSUE in preview buffer (for preview mode).
-Uses a single reusable buffer in a side window without focusing.
+Uses a single reusable buffer in a regular split without focusing.
 An existing preview window retains its size and position."
   (let ((buffer (get-buffer-create beads-detail--preview-buffer-name)))
     (beads-detail--populate-buffer buffer issue)
     (or (get-buffer-window buffer (selected-frame))
-        (display-buffer buffer '((display-buffer-in-side-window)
-                                 (side . right)
-                                 (window-width . 0.55))))))
+        (display-buffer buffer '((display-buffer-pop-up-window display-buffer-below-selected)
+                                 (inhibit-same-window . t)
+                                 (dedicated . t)
+                                 (window-width . 0.55)
+                                 (window-height . 0.4))))))
 
 (defun beads-detail--refresh-list-buffers ()
   "Refresh issue lists belonging to the current Beads workspace."

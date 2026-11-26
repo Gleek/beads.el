@@ -868,7 +868,9 @@
     (let ((source (generate-new-buffer " *beads-preview-source*"))
           (display-buffer-alist nil)
           (display-buffer-overriding-action nil)
-          (display-buffer-base-action nil))
+          (display-buffer-base-action nil)
+          (split-height-threshold nil)
+          (split-width-threshold 0))
       (unwind-protect
           (save-window-excursion
             (delete-other-windows)
@@ -876,7 +878,8 @@
             (let ((source-window (selected-window)))
               (beads-detail-show '((id . "preview-one") (title . "One") (priority . 2)))
               (let ((preview-window (get-buffer-window "*Beads Preview*")))
-                (should (eq (window-parameter preview-window 'window-side) 'right))
+                (should (eq preview-window (window-in-direction 'right source-window)))
+                (should-not (window-parameter preview-window 'window-side))
                 (window-resize preview-window 5 t)
                 (let ((width (window-total-width preview-window)))
                   (beads-detail-show '((id . "preview-two") (title . "Two") (priority . 2)))
@@ -887,6 +890,26 @@
                     (should (equal beads-detail--current-issue-id "preview-two")))))))
         (when-let ((preview (get-buffer "*Beads Preview*"))) (kill-buffer preview))
         (kill-buffer source)))))
+
+(ert-deftest beads-detail-test-preview-splits-below-in-narrow-layout ()
+  "Use a lower split when the normal split preferences cannot split either pane."
+  (let ((beads-detail-use-vui nil)
+        (beads-detail--preview-buffer-name " *beads-split-preview-test*")
+        (split-height-threshold nil)
+        (split-width-threshold most-positive-fixnum))
+    (unwind-protect
+        (save-window-excursion
+          (delete-other-windows)
+          (let* ((source (selected-window))
+                 (sibling (split-window-right))
+                 (preview (beads-detail-show '((id . "fixture") (title . "Fixture")))))
+            (should (eq preview (window-in-direction 'below source)))
+            (should (eq source (selected-window)))
+            (quit-window t preview)
+            (should (window-live-p sibling))
+            (should (= 2 (length (window-list))))))
+      (when-let* ((buffer (get-buffer beads-detail--preview-buffer-name)))
+        (kill-buffer buffer)))))
 
 (provide 'beads-detail-test)
 ;;; beads-detail-test.el ends here

@@ -19,6 +19,33 @@
 (require 'beads-list)
 (require 'beads-detail)
 
+(ert-deftest beads-transient-test-cached-columns-sorting-and-marks ()
+  "Layout and sort commands use the cached ready and marked view."
+  (with-temp-buffer
+    (beads-list-mode)
+    (setq beads-list--filter (beads-filter-ready)
+          beads-list--show-only-marked t
+          beads-list--marked '("bd-a" "bd-b" "bd-c"))
+    (beads-list--render
+     '(((id . "bd-a") (status . "open") (issue_type . "task") (priority . 2))
+       ((id . "bd-b") (status . "blocked") (issue_type . "bug") (priority . 0))
+       ((id . "bd-c") (status . "open") (issue_type . "task") (priority . 3)))
+     '("bd-a" "bd-b") t)
+    (cl-letf (((symbol-function 'beads-list-refresh)
+               (lambda (&rest _) (ert-fail "Cached operations must not fetch"))))
+      (let ((original beads-list-columns))
+        (beads-list--toggle-column 'assignee)
+        (should (equal original (remq 'assignee beads-list-columns)))
+        (beads-sort-by-status)
+        (should (equal (mapcar #'car tabulated-list-entries) '("bd-b" "bd-a")))
+        (beads-sort-by-type)
+        (should (equal (car tabulated-list-sort-key) "Ty"))
+        (beads-sort-by-priority)
+        (should (equal (car tabulated-list-sort-key) "Pri"))
+        (beads-list-goto-id "bd-b")
+        (beads-list-unmark)
+        (should (equal (mapcar #'car tabulated-list-entries) '("bd-a")))))))
+
 ;;; Transient definition tests (no daemon needed)
 
 (ert-deftest beads-transient-test-menu-defined ()

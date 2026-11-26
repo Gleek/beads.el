@@ -57,7 +57,7 @@ in the header line of the list view."
   :group 'beads-list)
 
 (defcustom beads-list-columns
-  '(id date status priority type title)
+  '(type priority status id title date)
   "Columns to display in beads list view.
 Available: id, date, status, priority, type, title, assignee, labels, deps."
   :type '(repeat (choice (const :tag "ID" id)
@@ -149,9 +149,9 @@ across the entire row for maximum visibility."
 (defvar beads-list--column-defs
   '((id       . ("ID"       10 t              beads-list--format-id))
     (date     . ("Date"     10 beads-list--sort-by-date beads-list--format-date))
-    (status   . ("Status"   12 t              beads--format-status))
+    (status   . ("Stat"      4 t              beads--format-status))
     (priority . ("Pri"       4 t              beads--format-priority))
-    (type     . ("Type"      8 beads-list--sort-by-type beads--format-type))
+    (type     . ("Ty"        8 beads-list--sort-by-type beads--format-type))
     (title    . ("Title"    50 t              beads-list--format-title))
     (assignee . ("Assignee" 12 t              beads-list--format-assignee))
     (labels   . ("Labels"   15 t              beads-list--format-labels))
@@ -165,29 +165,48 @@ Each entry is (SYMBOL . (HEADER WIDTH SORTABLE FORMATTER)).")
 (defvar-local beads-list--show-only-marked nil
   "When non-nil, only show marked issues in the list.")
 
-(defun beads-list--build-format (&optional id-width)
+(defun beads-list--build-format (&optional id-width status-width)
   "Build `tabulated-list-format' from `beads-list-columns'.
 Automatically prepends the mark column.
-When ID-WIDTH is provided, use it instead of the default for the id column."
+Use ID-WIDTH and STATUS-WIDTH for the widths of the displayed values."
   (vconcat
    (cons (list " " 1 nil)
          (mapcar (lambda (col)
                    (let ((def (alist-get col beads-list--column-defs)))
                      (if def
                          (list (nth 0 def)
-                               (if (and id-width (eq col 'id))
-                                   id-width
-                                 (nth 1 def))
+                               (cond ((and id-width (eq col 'id)) id-width)
+                                     ((and status-width (eq col 'status)) status-width)
+                                     ((and (eq col 'type) (eq beads-type-style 'icon)) 2)
+                                     (t (nth 1 def)))
                                (nth 2 def))
                        (error "Unknown column: %s" col))))
                  beads-list-columns))))
+
+(defun beads-list--fit-title (window)
+  "Fit the title column to WINDOW and return non-nil if its width changed."
+  (when-let* (((window-live-p window))
+              (index (cl-position "Title" tabulated-list-format :key #'car :test #'equal))
+              ((< index (1- (length tabulated-list-format)))))
+    (let* ((available (apply #'min (mapcar #'window-body-width
+                                           (get-buffer-window-list nil nil t))))
+           (title (aref tabulated-list-format index))
+           (reserved (+ tabulated-list-padding
+                        (1- (length tabulated-list-format))
+                        (seq-reduce (lambda (sum col)
+                                      (+ sum (if (eq col title) 0 (cadr col))))
+                                    tabulated-list-format 0)))
+           (width (max (length (car title)) (- available reserved))))
+      (unless (= width (cadr title))
+        (setf (cadr title) width)
+        t))))
 
 (defun beads-list--max-id-width (issues)
   "Return the ID column width for ISSUES.
 Computes the maximum ID length with a minimum of 5.
 Respects `beads-list-id-column-max-width' when set."
   (let ((max-len (seq-reduce (lambda (acc issue)
-                               (max acc (length (alist-get 'id issue))))
+                               (max acc (length (beads-list--format-id issue))))
                              issues 0)))
     (setq max-len (max 5 max-len))
     (if beads-list-id-column-max-width
@@ -207,15 +226,15 @@ Automatically prepends the mark indicator."
                          "")))
                    beads-list-columns)))))
 
-(defun beads-list--column-names ()
-  "Get list of column header names for current configuration."
-  (mapcar (lambda (col)
-            (let ((def (alist-get col beads-list--column-defs)))
-              (if def (nth 0 def) "")))
-          beads-list-columns))
+(defun beads-list--column-name (column)
+  "Return the header name for COLUMN."
+  (car (alist-get column beads-list--column-defs)))
 
 (defvar-local beads-list--issues nil
   "Cached list of issues for current buffer.")
+
+(defvar-local beads-list--issue-index nil
+  "Cached issues indexed by full issue ID.")
 
 (defvar-local beads-list--filter nil
   "Current filter applied to issue list.
@@ -313,20 +332,13 @@ Used to ensure refresh uses the correct project context.")
     map)
   "Keymap for beads-list-mode.")
 
-(defun beads-list--row-face-for-id (id)
-  "Return row face for issue ID, or nil if no special styling needed."
-  (when beads-list-highlight-p0-rows
-    (when-let ((issue (seq-find (lambda (i) (equal (alist-get 'id i) id))
-                                beads-list--issues)))
-      (when (= 0 (alist-get 'priority issue 2))
-        'beads-list-row-p0))))
-
 (defun beads-list--print-entry (id cols)
   "Print entry ID with COLS, applying row-level styling for P0 issues."
   (let ((beg (point)))
     (tabulated-list-print-entry id cols)
-    (when-let ((row-face (beads-list--row-face-for-id id)))
-      (add-face-text-property beg (point) row-face t))))
+    (when (and beads-list-highlight-p0-rows beads-list--issue-index
+               (= 0 (alist-get 'priority (gethash id beads-list--issue-index) 2)))
+      (add-face-text-property beg (point) 'beads-list-row-p0 t))))
 
 (defun beads-list--format-header-line (stats)
   "Format STATS for display in header line."
@@ -384,6 +396,12 @@ Ignore results if the originating buffer is gone or TOKEN is obsolete."
     (beads-autoupdate-mode -1))
   (message "Failed to fetch issues: %s" (error-message-string err)))
 
+(defun beads-list--resize (window)
+  "Redraw cached rows when WINDOW changes width."
+  (when (and (eq (window-buffer window) (current-buffer))
+             (beads-list--fit-title window))
+    (beads-list--redraw window)))
+
 (define-derived-mode beads-list-mode tabulated-list-mode "Beads-List"
   "Major mode for displaying Beads issues in a table.
 
@@ -397,6 +415,7 @@ Ignore results if the originating buffer is gone or TOKEN is obsolete."
   (add-hook 'tabulated-list-revert-hook #'beads-list-refresh nil t)
   (add-hook 'kill-buffer-hook #'beads-list--cancel-refresh nil t)
   (add-hook 'change-major-mode-hook #'beads-list--cancel-refresh nil t)
+  (add-hook 'window-size-change-functions #'beads-list--resize nil t)
   (tabulated-list-init-header)
   (hl-line-mode 1)
   (beads-show-hint))
@@ -444,47 +463,59 @@ SILENT suppresses the success message."
 (defun beads-list--render (all-issues ready-ids silent)
   "Render ALL-ISSUES using READY-IDS, preserving the current view.
 SILENT suppresses the success message."
-  (let* ((saved-id (tabulated-list-get-id))
-         (saved-line (line-number-at-pos))
-         (window (get-buffer-window (current-buffer)))
-         (saved-start (when window (window-start window)))
-         (issues (if beads-list--filter
-                     (beads-filter-apply beads-list--filter all-issues ready-ids)
-                   all-issues))
-         (display-issues (if beads-list--show-only-marked
-                             (seq-filter (lambda (issue)
-                                           (member (alist-get 'id issue) beads-list--marked))
-                                         issues)
-                           issues))
-         (effective-sort-mode (beads-list--effective-sort-mode))
-         (sorted-issues (if (eq effective-sort-mode 'sectioned)
-                            (beads-list--sectioned-sort display-issues)
-                          display-issues))
-         (id-width (beads-list--max-id-width display-issues)))
-    (beads--index-display-ids all-issues)
-    (setq beads-list--issues (append issues nil))
-    (setq tabulated-list-format (beads-list--build-format id-width))
+  (beads--index-display-ids all-issues)
+  (setq beads-list--issues (append (if beads-list--filter
+                                      (beads-filter-apply beads-list--filter all-issues ready-ids)
+                                    all-issues) nil)
+        beads-list--issue-index (make-hash-table :test 'equal))
+  (dolist (issue beads-list--issues)
+    (puthash (alist-get 'id issue) issue beads-list--issue-index))
+  (beads-list--repaint)
+  (unless silent
+    (message "Refreshed %d issues%s%s" (length beads-list--issues)
+             (if beads-list--filter (format " [%s]" (beads-filter-name beads-list--filter)) "")
+             (if (eq (beads-list--effective-sort-mode) 'sectioned) " (sectioned)" ""))))
+
+(defun beads-list--repaint ()
+  "Rebuild the layout and rows from the cached, filtered issues."
+  (let* ((window (get-buffer-window (current-buffer) t))
+         (issues (if beads-list--show-only-marked
+                     (seq-filter (lambda (issue) (member (alist-get 'id issue) beads-list--marked))
+                                 beads-list--issues)
+                   beads-list--issues))
+         (sectioned (eq (beads-list--effective-sort-mode) 'sectioned)))
+    (setq tabulated-list-format
+          (beads-list--build-format
+           (beads-list--max-id-width issues)
+           (seq-reduce (lambda (width issue)
+                         (max width (string-width (beads--format-status issue))))
+                       issues 4))
+          tabulated-list-sort-key
+          (unless sectioned
+            (if (seq-find (lambda (col) (equal (car col) (car tabulated-list-sort-key)))
+                          tabulated-list-format)
+                tabulated-list-sort-key
+              (when beads-list-columns (list (beads-list--column-name (car beads-list-columns))))))
+          tabulated-list-entries (beads-list-entries
+                                  (if sectioned (beads-list--sectioned-sort issues) issues)))
+    (beads-list--fit-title window)
+    (beads-list--redraw window)))
+
+(defun beads-list--redraw (window)
+  "Print the cached rows, keeping point and WINDOW's start when possible."
+  (let ((id (tabulated-list-get-id))
+        (line (line-number-at-pos))
+        (top (when window (line-number-at-pos (window-start window)))))
     (tabulated-list-init-header)
-    (when (eq effective-sort-mode 'sectioned)
-      (setq tabulated-list-sort-key nil))
-    (setq tabulated-list-entries (beads-list-entries sorted-issues))
     (tabulated-list-print t)
     (beads-list--add-section-separators)
-    (if saved-id
-        (unless (beads-list-goto-id saved-id)
-          (goto-char (point-min))
-          (forward-line (1- (min saved-line (line-number-at-pos (point-max))))))
-      (goto-char (point-min)))
-    (when (and saved-start (window-live-p window))
-      (set-window-start window (min saved-start (point-max))))
-    (unless silent
-      (let ((filter-msg (if beads-list--filter
-                            (format " [%s]" (beads-filter-name beads-list--filter))
-                          ""))
-            (sort-msg (if (eq effective-sort-mode 'sectioned)
-                          " (sectioned)"
-                        "")))
-        (message "Refreshed %d issues%s%s" (length beads-list--issues) filter-msg sort-msg)))))
+    (when (and id (not (equal id (tabulated-list-get-id))))
+      (forward-line (1- line)))
+    (when top
+      (save-excursion
+        (goto-char (point-min))
+        (forward-line (1- top))
+        (set-window-start window (point))))))
 
 (defun beads-list-goto-id (id)
   "Move point to the line with issue ID.
@@ -588,15 +619,13 @@ Only adds separators when in sectioned sort mode and
       (goto-char (point-min))
       (let ((prev-section nil))
         (while (not (eobp))
-          (when-let* ((id (tabulated-list-get-id))
-                      (issue (seq-find (lambda (i) (equal (alist-get 'id i) id))
-                                       beads-list--issues))
+          (when-let* ((issue (beads-list--get-issue-at-point))
                       (section (beads-list--issue-section issue)))
             (when (and prev-section (> section prev-section))
               (let* ((ov (make-overlay (line-beginning-position)
                                        (line-beginning-position)))
                      (label (pcase section
-                              (1 "Blocked")
+                              (1 (capitalize (beads--status-text "blocked")))
                               (2 "Done")))
                      (separator (propertize (format "\n  ── %s ──\n" label)
                                             'face 'shadow)))
@@ -632,11 +661,8 @@ for subsequent sections."
       (goto-char prev))))
 
 (defun beads-list--format-title (issue)
-  "Format title column for ISSUE, truncating if needed."
-  (let ((title (alist-get 'title issue "")))
-    (if (> (length title) 50)
-        (concat (substring title 0 47) "...")
-      title)))
+  "Format title column for ISSUE on one line."
+  (replace-regexp-in-string "[\r\n]+" " " (alist-get 'title issue "")))
 
 (defun beads-list--format-assignee (issue)
   "Format assignee column for ISSUE."
@@ -666,10 +692,8 @@ Shows ↑ for has parents, ↓ for has children, ↕ for both."
 (defun beads-list--get-issue-at-point ()
   "Get issue data at current line.
 Returns the issue alist or nil if not found."
-  (when-let ((id (tabulated-list-get-id)))
-    (seq-find (lambda (issue)
-                (string= (alist-get 'id issue) id))
-              beads-list--issues)))
+  (when beads-list--issue-index
+    (gethash (tabulated-list-get-id) beads-list--issue-index)))
 
 (defun beads-list--has-active-filter ()
   "Return non-nil if any filter is currently active."
@@ -699,45 +723,37 @@ First clears active filters, then closes preview, then quits window."
           'sectioned))
   (if (eq beads-list--sort-mode-override 'column)
       (setq tabulated-list-sort-key (cons "Date" t)))
-  (beads-list-refresh t)
+  (beads-list--repaint)
   (message "Sort mode: %s" beads-list--sort-mode-override))
+
+(defun beads-sort-by-column (column &optional descending)
+  "Sort by COLUMN symbol or header name.  Reverse when DESCENDING is non-nil."
+  (let ((name (if (symbolp column) (beads-list--column-name column) column)))
+    (unless (member name (mapcar #'beads-list--column-name beads-list-columns))
+      (user-error "Column is hidden or unknown: %s" column))
+    (setq beads-list--sort-mode-override 'column
+          tabulated-list-sort-key (cons name descending))
+    (beads-list--repaint)
+    (message "Sorted by %s%s" name (if descending " (descending)" ""))))
 
 (defun beads-list-cycle-sort ()
   "Cycle through sort columns.
 If in sectioned mode, first switches to column mode."
   (interactive)
-  (when (eq (beads-list--effective-sort-mode) 'sectioned)
-    (setq beads-list--sort-mode-override 'column)
-    (setq tabulated-list-sort-key (cons "Date" nil)))
-  (let* ((columns (beads-list--column-names))
-         (current (car tabulated-list-sort-key))
-         (flip (cdr tabulated-list-sort-key))
-         (idx (or (seq-position columns current #'string=) 0))
-         (next-idx (mod (1+ idx) (length columns)))
-         (next-col (nth next-idx columns)))
-    (setq tabulated-list-sort-key (cons next-col flip))
-    (tabulated-list-init-header)
-    (tabulated-list-print t)
-    (message "Sorted by %s%s" next-col (if flip " (descending)" ""))))
+  (let* ((columns (mapcar #'beads-list--column-name beads-list-columns))
+         (index (cl-position (or (car tabulated-list-sort-key) "Date") columns :test #'equal)))
+    (unless columns (user-error "No issue columns to sort"))
+    (beads-sort-by-column (nth (mod (1+ (or index -1)) (length columns)) columns)
+                          (cdr tabulated-list-sort-key))))
 
 (defun beads-list-reverse-sort ()
   "Reverse the current sort direction.
 If in sectioned mode, first switches to column mode."
   (interactive)
-  (when (eq (beads-list--effective-sort-mode) 'sectioned)
-    (setq beads-list--sort-mode-override 'column)
-    (setq tabulated-list-sort-key (cons "Date" nil)))
-  (let ((current (car tabulated-list-sort-key))
-        (flip (cdr tabulated-list-sort-key)))
-    (setq tabulated-list-sort-key (cons current (not flip)))
-    (tabulated-list-init-header)
-    (tabulated-list-print t)
-    (message "Sorted by %s%s" current (if (not flip) " (descending)" ""))))
-
-(defun beads-list--update-mark-display ()
-  "Update the display after marking changes."
-  (setq tabulated-list-entries (beads-list-entries beads-list--issues))
-  (tabulated-list-print t))
+  (beads-sort-by-column (or (car tabulated-list-sort-key)
+                            (and (memq 'date beads-list-columns) 'date)
+                            (car beads-list-columns))
+                        (not (cdr tabulated-list-sort-key))))
 
 (defun beads-list-mark ()
   "Mark issue at point and move to next line."
@@ -745,7 +761,7 @@ If in sectioned mode, first switches to column mode."
   (when-let ((id (tabulated-list-get-id)))
     (unless (member id beads-list--marked)
       (push id beads-list--marked))
-    (beads-list--update-mark-display)
+    (beads-list--repaint)
     (forward-line 1)
     (message "%d marked" (length beads-list--marked))))
 
@@ -754,8 +770,8 @@ If in sectioned mode, first switches to column mode."
   (interactive)
   (when-let ((id (tabulated-list-get-id)))
     (setq beads-list--marked (delete id beads-list--marked))
-    (beads-list--update-mark-display)
-    (forward-line 1)
+    (beads-list--repaint)
+    (unless beads-list--show-only-marked (forward-line 1))
     (message "%d marked" (length beads-list--marked))))
 
 (defun beads-list-unmark-all ()
@@ -763,7 +779,7 @@ If in sectioned mode, first switches to column mode."
   (interactive)
   (let ((count (length beads-list--marked)))
     (setq beads-list--marked nil)
-    (beads-list--update-mark-display)
+    (beads-list--repaint)
     (message "Unmarked %d issue%s" count (if (= count 1) "" "s"))))
 
 (defun beads-list-toggle-marks ()
@@ -772,7 +788,7 @@ If in sectioned mode, first switches to column mode."
   (let ((all-ids (mapcar (lambda (issue) (alist-get 'id issue)) beads-list--issues)))
     (setq beads-list--marked
           (seq-filter (lambda (id) (not (member id beads-list--marked))) all-ids))
-    (beads-list--update-mark-display)
+    (beads-list--repaint)
     (message "%d marked" (length beads-list--marked))))
 
 (defun beads-list-mark-regexp (regexp)
@@ -786,7 +802,7 @@ If in sectioned mode, first switches to column mode."
           (unless (member id beads-list--marked)
             (push id beads-list--marked)
             (setq count (1+ count))))))
-    (beads-list--update-mark-display)
+    (beads-list--repaint)
     (message "Marked %d issue%s (%d total)" count (if (= count 1) "" "s") (length beads-list--marked))))
 
 (defun beads-list-toggle-marked-filter ()
@@ -795,7 +811,7 @@ If in sectioned mode, first switches to column mode."
   (if (null beads-list--marked)
       (message "No marked issues")
     (setq beads-list--show-only-marked (not beads-list--show-only-marked))
-    (beads-list-refresh t)
+    (beads-list--repaint)
     (message "%s" (if beads-list--show-only-marked
                       (format "Showing %d marked issue(s)" (length beads-list--marked))
                     "Showing all issues"))))

@@ -54,8 +54,9 @@
 (declare-function beads-list "beads-list")
 (declare-function beads-list-refresh "beads-list")
 (declare-function beads-list-edit-form "beads-list")
-(declare-function beads-list--build-format "beads-list")
-(declare-function beads-list--column-names "beads-list")
+(declare-function beads-list--column-name "beads-list")
+(declare-function beads-list--repaint "beads-list")
+(declare-function beads-sort-by-column "beads-list")
 (declare-function beads-list-available-types "beads-list")
 (declare-function beads-get-types "beads-client")
 (declare-function beads-preview-mode "beads-preview")
@@ -481,10 +482,6 @@ Prompts for a search query and filters the list to matching issues."
 
 ;;; Column configuration
 
-(defvar beads-list--column-order
-  '(id date status priority type deps assignee labels title)
-  "Canonical order of columns for insertion.")
-
 (defvar beads-list-columns)
 (defvar beads-list--column-defs)
 
@@ -493,28 +490,16 @@ Prompts for a search query and filters the list to matching issues."
   (memq col beads-list-columns))
 
 (defun beads-list--toggle-column (col)
-  "Toggle column COL in the current buffer's column list.
-Uses canonical order from `beads-list--column-order' for insertion."
+  "Toggle column COL without reordering the other columns."
   (require 'beads-list)
   (if (beads-list--column-enabled-p col)
       (setq-local beads-list-columns (remq col beads-list-columns))
-    (let ((new-cols '()))
-      (dolist (c beads-list--column-order)
-        (when (or (eq c col) (memq c beads-list-columns))
-          (push c new-cols)))
-      (setq-local beads-list-columns (nreverse new-cols))))
-  (setq tabulated-list-format (beads-list--build-format))
-  (let* ((col-names (beads-list--column-names))
-         (sort-col (car tabulated-list-sort-key)))
-    (unless (member sort-col col-names)
-      (setq tabulated-list-sort-key (cons (car col-names) nil))))
-  (tabulated-list-init-header)
-  (beads-list-refresh t))
-
-(defun beads-list--column-description (col)
-  "Get display name for column COL."
-  (let ((def (alist-get col beads-list--column-defs)))
-    (if def (nth 0 def) (symbol-name col))))
+    (let* ((following (cdr (memq col (default-value 'beads-list-columns))))
+           (index (or (cl-position-if (lambda (existing) (memq existing following)) beads-list-columns)
+                      (length beads-list-columns))))
+      (setq-local beads-list-columns
+                  (append (seq-take beads-list-columns index) (cons col (nthcdr index beads-list-columns))))))
+  (beads-list--repaint))
 
 (defmacro beads-list--define-column-toggle (col key)
   "Define a transient suffix for toggling column COL with KEY."
@@ -525,7 +510,7 @@ Uses canonical order from `beads-list--column-order' for insertion."
        :description (lambda ()
                       (format "%s %s"
                               (if (beads-list--column-enabled-p ',col) "[x]" "[ ]")
-                              (beads-list--column-description ',col)))
+                              (beads-list--column-name ',col)))
        (interactive)
        (beads-list--toggle-column ',col))))
 
@@ -543,9 +528,7 @@ Uses canonical order from `beads-list--column-order' for insertion."
   "Reset columns to global default value."
   (interactive)
   (kill-local-variable 'beads-list-columns)
-  (setq tabulated-list-format (beads-list--build-format))
-  (tabulated-list-init-header)
-  (beads-list-refresh t)
+  (beads-list--repaint)
   (message "Columns reset to default"))
 
 (defun beads-list-columns-customize ()
@@ -565,9 +548,7 @@ Uses canonical order from `beads-list--column-order' for insertion."
         (user-error "Unknown column: %s (available: %s)"
                     c (mapconcat #'symbol-name available ", "))))
     (setq-local beads-list-columns cols)
-    (setq tabulated-list-format (beads-list--build-format))
-    (tabulated-list-init-header)
-    (beads-list-refresh t)))
+    (beads-list--repaint)))
 
 (transient-define-prefix beads-columns-menu ()
   "Configure list view columns."
@@ -637,52 +618,44 @@ Uses canonical order from `beads-list--column-order' for insertion."
    ("C-n" "Next" next-line :transient t)
    ("C-p" "Prev" previous-line :transient t)])
 
-(defvar-local beads-list--sort-mode-override nil)
+(defvar beads-list--sort-mode-override)
 (defvar tabulated-list-sort-key)
-
-(defun beads-sort-by-column (column &optional descending)
-  "Sort list by COLUMN.  When DESCENDING is non-nil, reverse order."
-  (setq beads-list--sort-mode-override 'column)
-  (setq tabulated-list-sort-key (cons column descending))
-  (tabulated-list-init-header)
-  (tabulated-list-print t)
-  (message "Sorted by %s%s" column (if descending " (descending)" "")))
 
 (defun beads-sort-by-id ()
   "Sort issues by ID."
   (interactive)
-  (beads-sort-by-column "ID"))
+  (beads-sort-by-column 'id))
 
 (defun beads-sort-by-date ()
   "Sort issues by date (newest first)."
   (interactive)
-  (beads-sort-by-column "Date" t))
+  (beads-sort-by-column 'date t))
 
 (defun beads-sort-by-status ()
   "Sort issues by status."
   (interactive)
-  (beads-sort-by-column "Status"))
+  (beads-sort-by-column 'status))
 
 (defun beads-sort-by-priority ()
   "Sort issues by priority (highest first)."
   (interactive)
-  (beads-sort-by-column "Priority"))
+  (beads-sort-by-column 'priority))
 
 (defun beads-sort-by-type ()
   "Sort issues by type."
   (interactive)
-  (beads-sort-by-column "Type"))
+  (beads-sort-by-column 'type))
 
 (defun beads-sort-by-title ()
   "Sort issues by title."
   (interactive)
-  (beads-sort-by-column "Title"))
+  (beads-sort-by-column 'title))
 
 (defun beads-sort-sectioned ()
   "Use sectioned sort (unblocked/blocked/closed groups)."
   (interactive)
   (setq beads-list--sort-mode-override 'sectioned)
-  (beads-list-refresh t)
+  (beads-list--repaint)
   (message "Sort mode: sectioned"))
 
 (defun beads-transient--sort-menu-description ()

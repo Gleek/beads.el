@@ -245,12 +245,10 @@
     (should (equal (beads-list--format-title issue) "Short title"))))
 
 (ert-deftest beads-list-test-format-title-long ()
-  "Test that beads-list--format-title truncates long titles to 50 chars."
-  (let ((issue '((title . "This is a very long title that should be truncated because it exceeds the maximum length"))))
-    (let ((result (beads-list--format-title issue)))
-      (should (equal (length result) 50))
-      (should (string-suffix-p "..." result))
-      (should (equal result "This is a very long title that should be trunca...")))))
+  "Keep long titles available to windows of any width."
+  (let ((title (make-string 100 ?x)))
+    (should (equal (beads-list--format-title `((title . ,(concat title "\nend"))))
+                   (concat title " end")))))
 
 (ert-deftest beads-list-test-format-title-exactly-50 ()
   "Test that beads-list--format-title does not truncate 50-char titles."
@@ -313,11 +311,17 @@
     (let* ((entries (beads-list-entries issues))
            (entry (car entries))
            (columns (cadr entry)))
-      (should (equal (aref columns 1) "test"))
-      (should (equal (aref columns 3) "done"))
-      (should (equal (aref columns 4) "P0"))
-      (should (equal (aref columns 5) "feature"))
-      (should (equal (aref columns 6) "Test")))))
+      (should (equal columns [" " "feature" "P0" "done" "test" "Test" ""])))))
+
+(ert-deftest beads-list-test-format-type-icon ()
+  "Known type icons expose the type name and fall back to text."
+  (let ((beads-type-style 'icon) (issue '((issue_type . "task"))))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) t)))
+      (let ((label (beads--format-type issue)))
+        (should (equal label "📋"))
+        (should (equal (get-text-property 0 'help-echo label) "task"))))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) nil)))
+      (should (equal (beads--format-type issue) "task")))))
 
 (ert-deftest beads-list-test-entries-preserves-faces ()
   "Test that beads-list-entries preserves text properties from formatters."
@@ -329,7 +333,7 @@
     (let* ((entries (beads-list-entries issues))
            (columns (cadr (car entries)))
            (status-col (aref columns 3))
-           (priority-col (aref columns 4)))
+           (priority-col (aref columns 2)))
       (should (eq (get-text-property 0 'face status-col) 'beads-status-in-progress))
       (should (eq (get-text-property 0 'face priority-col) 'beads-priority-p0)))))
 
@@ -348,7 +352,45 @@
     (beads-list-mode)
     (should (vectorp tabulated-list-format))
     (should (equal (mapcar #'car (append tabulated-list-format nil))
-                   '(" " "ID" "Date" "Status" "Pri" "Type" "Title")))))
+                   '(" " "Ty" "Pri" "Stat" "ID" "Title" "Date")))))
+
+(ert-deftest beads-list-test-resize-title-uses-cached-rows ()
+  "Resize the title while respecting long status labels and preserving point."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let ((width 72)
+            (beads-type-style 'icon)
+            (issue `((id . "bd-long") (status . "reviewing") (priority . 2)
+                     (title . ,(make-string 150 ?x)))))
+        (cl-letf (((symbol-function 'window-body-width) (lambda (&rest _) width))
+                  ((symbol-function 'beads-list-refresh)
+                   (lambda (&rest _) (ert-fail "Resizing must use cached rows"))))
+          (beads-list-mode)
+          (beads-list--render (list issue) nil t)
+          (should (= 2 (cadr (aref tabulated-list-format 1))))
+          (should (= 9 (cadr (aref tabulated-list-format 3))))
+          (beads-list-goto-id "bd-long")
+          (let ((before (cadr (aref tabulated-list-format 5))))
+            (setq width 120)
+            (beads-list--resize (selected-window))
+            (should (= (+ before 48) (cadr (aref tabulated-list-format 5))))
+            (should (equal (tabulated-list-get-id) "bd-long"))))))))
+
+(ert-deftest beads-list-test-created-date-display-and-sorting ()
+  "Relative ages sort chronologically even when the date column moves."
+  (let* ((beads-list-columns '(title date id))
+         (beads-created-date-format 'relative)
+         (now (current-time))
+         (earlier (format-time-string "%FT%TZ" (time-subtract now (* 22 86400)) t))
+         (later (format-time-string "%FT%TZ" (time-subtract now (+ (* 10 3600) 60)) t))
+         (entries (beads-list-entries `(((id . "later") (created_at . ,later))
+                                       ((id . "earlier") (created_at . ,earlier))))))
+    (should (equal (aref (cadar entries) 2) "10h ago"))
+    (should (equal (aref (cadadr entries) 2) "3w ago"))
+    (should (beads-list--sort-by-date (cadr entries) (car entries)))
+    (let ((beads-created-date-format 'absolute))
+      (should (equal (beads--format-created-date later) (substring later 0 10))))))
 
 (ert-deftest beads-list-test-mode-sets-padding ()
   "Test that beads-list-mode sets tabulated-list-padding."
@@ -389,10 +431,8 @@
                       (title . "Another issue")
                       (status . "closed")
                       (priority . 1)
-                      (issue_type . "bug"))))
-           (beads-list--issues issues))
-      (setq tabulated-list-entries (beads-list-entries issues))
-      (tabulated-list-print)
+                      (issue_type . "bug")))))
+      (beads-list--render issues nil t)
       (goto-char (point-min))
       (forward-line 1)
       (let ((issue (beads-list--get-issue-at-point)))
@@ -424,10 +464,8 @@
                       (title . "Third")
                       (status . "open")
                       (priority . 3)
-                      (issue_type . "feature"))))
-           (beads-list--issues issues))
-      (setq tabulated-list-entries (beads-list-entries issues))
-      (tabulated-list-print)
+                      (issue_type . "feature")))))
+      (beads-list--render issues nil t)
       (goto-char (point-min))
       (forward-line 1)
       (let* ((issue1 (beads-list--get-issue-at-point))
@@ -724,31 +762,6 @@
         (beads-type-glyph nil))
     (should (null (get-text-property 0 'face
                     (beads--format-type '((issue_type . "my-custom-type"))))))))
-
-(ert-deftest beads-list-test-format-type-icon ()
-  "Known type icons expose the type name and fall back to text."
-  (let ((beads-type-style 'icon) (issue '((issue_type . "task"))))
-    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) t)))
-      (let ((label (beads--format-type issue)))
-        (should (equal label "📋"))
-        (should (equal (get-text-property 0 'help-echo label) "task"))))
-    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) nil)))
-      (should (equal (beads--format-type issue) "task")))))
-
-(ert-deftest beads-list-test-created-date-display-and-sorting ()
-  "Relative ages sort chronologically even when the date column moves."
-  (let* ((beads-list-columns '(title date id))
-         (beads-created-date-format 'relative)
-         (now (current-time))
-         (earlier (format-time-string "%FT%TZ" (time-subtract now (* 22 86400)) t))
-         (later (format-time-string "%FT%TZ" (time-subtract now (+ (* 10 3600) 60)) t))
-         (entries (beads-list-entries `(((id . "later") (created_at . ,later))
-                                       ((id . "earlier") (created_at . ,earlier))))))
-    (should (equal (aref (cadar entries) 2) "10h ago"))
-    (should (equal (aref (cadadr entries) 2) "3w ago"))
-    (should (beads-list--sort-by-date (cadr entries) (car entries)))
-    (let ((beads-created-date-format 'absolute))
-      (should (equal (beads--format-created-date later) (substring later 0 10))))))
 
 (provide 'beads-list-test)
 ;;; beads-list-test.el ends here

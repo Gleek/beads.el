@@ -439,6 +439,10 @@ Acceptance Criteria, epics need Success Criteria.
 | `beads-created-date-format` | `'relative` | Use ages such as `10h ago` or set to `'absolute` for dates |
 | `beads-id-style` | `'short` | Show issue suffixes such as `8uh.2`, or set to `'full` |
 
+The default issue list shows type, priority, status, ID, title, and creation
+date in that order. Set `beads-list-columns` to change the layout.
+The title column uses the space left by the other columns and adjusts when its
+window changes width.
 Hover over a compact ID to see its full value. The list and hierarchy show full
 IDs when multiple issues share a suffix.
 Built-in statuses use labels such as `doing`, `block`, and `defer`. Hover to see

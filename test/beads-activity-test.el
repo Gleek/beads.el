@@ -182,7 +182,7 @@
                                (timestamp . "2025-01-01T12:00:00Z")
                                (message . "Test event"))))
     (let ((content (buffer-string)))
-      (should (string-match-p "bd-test" content))
+      (should (string-match-p " test\n" content))
       (should (string-match-p "Test event" content)))))
 
 (ert-deftest beads-activity-test-render-sets-text-properties ()
@@ -193,8 +193,8 @@
                                (issue_id . "bd-test")
                                (timestamp . "2025-01-01T12:00:00Z"))))
     (goto-char (point-min))
-    (search-forward "bd-test")
-    (should (equal (get-text-property (point) 'beads-activity-id) "bd-test"))))
+    (search-forward " test\n")
+    (should (equal (get-text-property (match-beginning 0) 'beads-activity-id) "bd-test"))))
 
 (ert-deftest beads-activity-test-render-follow-indicator ()
   "Test that follow mode shows [LIVE] indicator."

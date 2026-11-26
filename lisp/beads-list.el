@@ -151,7 +151,7 @@ across the entire row for maximum visibility."
     (date     . ("Date"     10 beads-list--sort-by-date beads-list--format-date))
     (status   . ("Status"   12 t              beads--format-status))
     (priority . ("Pri"       4 t              beads--format-priority))
-    (type     . ("Type"      8 t              beads--format-type))
+    (type     . ("Type"      8 beads-list--sort-by-type beads--format-type))
     (title    . ("Title"    50 t              beads-list--format-title))
     (assignee . ("Assignee" 12 t              beads-list--format-assignee))
     (labels   . ("Labels"   15 t              beads-list--format-labels))
@@ -326,7 +326,7 @@ Used to ensure refresh uses the correct project context.")
   (let ((beg (point)))
     (tabulated-list-print-entry id cols)
     (when-let ((row-face (beads-list--row-face-for-id id)))
-      (font-lock-prepend-text-property beg (point) 'face row-face))))
+      (add-face-text-property beg (point) row-face t))))
 
 (defun beads-list--format-header-line (stats)
   "Format STATS for display in header line."
@@ -335,11 +335,14 @@ Used to ensure refresh uses the correct project context.")
         (in-progress (alist-get 'in_progress_issues stats 0))
         (blocked (alist-get 'blocked_issues stats 0))
         (ready (alist-get 'ready_issues stats 0)))
-    (format " %s total | %s open | %s in progress | %s blocked | %s ready"
+    (format " %s total | %s %s | %s %s | %s %s | %s ready"
             (propertize (number-to-string total) 'face 'beads-list-header-count)
             (propertize (number-to-string open) 'face 'beads-list-header-count)
+            (beads--status-text "open")
             (propertize (number-to-string in-progress) 'face 'beads-list-header-count)
+            (beads--status-text "in_progress")
             (propertize (number-to-string blocked) 'face 'beads-list-header-count)
+            (beads--status-text "blocked")
             (propertize (number-to-string ready) 'face 'beads-list-header-count))))
 
 (defun beads-list--update-header-line (&optional stats)
@@ -458,6 +461,7 @@ SILENT suppresses the success message."
                             (beads-list--sectioned-sort display-issues)
                           display-issues))
          (id-width (beads-list--max-id-width display-issues)))
+    (beads--index-display-ids all-issues)
     (setq beads-list--issues (append issues nil))
     (setq tabulated-list-format (beads-list--build-format id-width))
     (tabulated-list-init-header)
@@ -502,23 +506,25 @@ Returns t if found, nil otherwise."
 
 (defun beads-list--format-id (issue)
   "Format ID column for ISSUE."
-  (alist-get 'id issue))
+  (beads--display-id (alist-get 'id issue)))
+
+(defun beads-list--sort-by-type (a b)
+  "Compare entries A and B by the type names behind their icons."
+  (let ((column (1+ (cl-position 'type beads-list-columns))))
+    (string< (or (get-text-property 0 'beads-issue-type (aref (cadr a) column)) "")
+             (or (get-text-property 0 'beads-issue-type (aref (cadr b) column)) ""))))
 
 (defun beads-list--format-date (issue)
-  "Format date column for ISSUE.
-Displays YYYY-MM-DD from created_at timestamp."
-  (let ((created (alist-get 'created_at issue)))
-    (if (and created (stringp created))
-        (let ((parts (split-string created "T")))
-          (or (car parts) ""))
-      "")))
+  "Format the creation date of ISSUE."
+  (beads--format-created-date (alist-get 'created_at issue)))
 
 (defun beads-list--sort-by-date (a b)
   "Compare entries A and B by their date column for sorting.
 Returns non-nil if A should come before B."
-  (let ((date-a (aref (cadr a) 1))
-        (date-b (aref (cadr b) 1)))
-    (string< date-a date-b)))
+  (let* ((column (1+ (cl-position 'date beads-list-columns)))
+         (date-a (get-text-property 0 'beads-created-time (aref (cadr a) column)))
+         (date-b (get-text-property 0 'beads-created-time (aref (cadr b) column))))
+    (and date-b (or (not date-a) (< date-a date-b)))))
 
 (defun beads-list--issue-section (issue)
   "Return section number for ISSUE: 0=unblocked, 1=blocked, 2=closed."
@@ -591,7 +597,7 @@ Only adds separators when in sectioned sort mode and
                                        (line-beginning-position)))
                      (label (pcase section
                               (1 "Blocked")
-                              (2 "Completed")))
+                              (2 "Done")))
                      (separator (propertize (format "\n  ── %s ──\n" label)
                                             'face 'shadow)))
                 (overlay-put ov 'before-string separator)
@@ -804,7 +810,7 @@ If in sectioned mode, first switches to column mode."
 (defun beads-list-bulk-status (status)
   "Set STATUS for all marked issues (or issue at point if none marked)."
   (interactive
-   (list (completing-read "Status: " '("open" "in_progress" "blocked" "hooked" "closed") nil t)))
+   (list (beads--read-status "Status: " beads--issue-statuses)))
   (let ((ids (beads-list--get-marked-or-at-point)))
     (unless ids
       (user-error "No issues marked or at point"))
@@ -820,12 +826,12 @@ If in sectioned mode, first switches to column mode."
       (beads-list-refresh t)
       (if (> errors 0)
           (message "Updated %d issue(s), %d error(s)" count errors)
-        (message "Updated %d issue(s) to %s" count status)))))
+        (message "Updated %d issue(s) to %s" count (beads--status-text status))))))
 
 (defun beads-list-bulk-priority (priority)
   "Set PRIORITY for all marked issues (or issue at point if none marked)."
   (interactive
-   (let ((choice (completing-read "Priority: " '("P0" "P1" "P2" "P3" "P4") nil t)))
+   (let ((choice (completing-read "Priority: " (beads--priority-options) nil t)))
      (list (string-to-number (substring choice 1)))))
   (let ((ids (beads-list--get-marked-or-at-point)))
     (unless ids
@@ -1003,7 +1009,7 @@ With completion for known assignees from current issues."
         (require 'beads-edit)
         (when (beads-edit-field-completing
                id :status status "Status: "
-               '("open" "in_progress" "blocked" "hooked" "closed"))
+               beads--issue-statuses)
           (beads-list-refresh)))
     (message "No issue at point")))
 
@@ -1014,7 +1020,7 @@ With completion for known assignees from current issues."
       (let* ((id (alist-get 'id issue))
              (priority (alist-get 'priority issue))
              (priority-str (format "P%d" priority))
-             (choices '("P0" "P1" "P2" "P3" "P4")))
+             (choices (beads--priority-options)))
         (when-let ((new-value (completing-read "Priority: " choices nil t priority-str)))
           (unless (string= new-value priority-str)
             (let ((new-priority (string-to-number (substring new-value 1))))

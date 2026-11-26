@@ -25,6 +25,7 @@
 ;;; Code:
 
 (require 'beads-client)
+(require 'beads-faces)
 
 (defvar beads-verbose)
 (declare-function beads-show-hint "beads")
@@ -183,8 +184,10 @@ Returns the new value, or nil if unchanged."
   "Edit FIELD of ISSUE-ID via completing-read.
 CURRENT-VALUE is pre-filled in minibuffer, PROMPT is shown, CHOICES is
 the list of options.  Returns the new value, or nil if unchanged."
-  (let ((new-value (completing-read prompt choices nil t current-value)))
-    (unless (string= new-value (or current-value ""))
+  (let ((new-value (if (eq field :status)
+                       (beads--read-status prompt choices current-value)
+                     (completing-read prompt choices nil t current-value))))
+    (when (and new-value (not (equal new-value (or current-value ""))))
       (condition-case err
           (progn
             (beads-client-update issue-id field new-value)

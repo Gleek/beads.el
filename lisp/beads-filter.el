@@ -26,6 +26,7 @@
 
 (require 'seq)
 (require 'beads-client)
+(require 'beads-faces)
 
 (defgroup beads-filter nil
   "Filter system for Beads issues."
@@ -66,7 +67,7 @@ for an empty ready set.  Otherwise fetch readiness lazily as needed."
 (defun beads-filter-by-status (status)
   "Create filter for STATUS (open, in_progress, closed, blocked)."
   (beads-filter-make
-   (format "status:%s" status)
+   (concat "status:" (beads--status-text status))
    (lambda (issue)
      (string= (alist-get 'status issue) status))
    (list :type 'status :value status)))
@@ -74,7 +75,7 @@ for an empty ready set.  Otherwise fetch readiness lazily as needed."
 (defun beads-filter-by-priority (priority)
   "Create filter for PRIORITY (0-4)."
   (beads-filter-make
-   (format "priority:P%d" priority)
+   (concat "priority:" (beads--priority-text priority))
    (lambda (issue)
      (= (alist-get 'priority issue) priority))
    (list :type 'priority :value priority)))

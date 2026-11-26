@@ -27,6 +27,7 @@
 ;;; Code:
 
 (require 'beads-core)
+(require 'beads-faces)
 
 (defgroup beads-lint nil
   "Issue quality linting for Beads."
@@ -129,7 +130,7 @@ Returns alist of (type . issues)."
                                      missing))
                      (start (point)))
                 (insert "  ")
-                (insert (propertize (format "%-12s" id) 'face 'beads-lint-issue-id))
+                (insert (propertize (format "%-12s" (beads--display-id id)) 'face 'beads-lint-issue-id))
                 (insert " ")
                 (insert (truncate-string-to-width (or title "") 30 nil nil t))
                 (insert "\n")

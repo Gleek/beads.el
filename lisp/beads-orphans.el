@@ -26,6 +26,7 @@
 ;;; Code:
 
 (require 'beads-core)
+(require 'beads-faces)
 
 (declare-function beads-client-close "beads-client")
 
@@ -66,11 +67,11 @@ Orphans are issues referenced in commits but not marked as closed.
       (dolist (orphan orphans)
         (let ((id (alist-get 'issue_id orphan))
               (title (alist-get 'title orphan))
-              (status (alist-get 'status orphan))
+              (status (beads--format-status orphan))
               (commit (alist-get 'latest_commit orphan))
               (msg (alist-get 'latest_commit_message orphan))
               (start (point)))
-          (insert (propertize id 'face 'bold))
+          (insert (propertize (beads--display-id id) 'face 'bold))
           (insert (format " [%s]\n" status))
           (insert (format "  %s\n" title))
           (insert (propertize (format "  Commit: %s\n" commit) 'face 'shadow))

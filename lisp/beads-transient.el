@@ -26,6 +26,7 @@
 
 (require 'transient)
 (require 'beads-client)
+(require 'beads-faces)
 (require 'beads-filter)
 
 (defvar beads-list--filter)
@@ -88,7 +89,7 @@ Prompts for title (required), type, and priority."
                                 (beads-get-types)
                                 nil t "task"))
          (priority-str (completing-read "Priority: "
-                                         '("P0" "P1" "P2" "P3" "P4")
+                                         (beads--priority-options)
                                          nil t "P2"))
          (priority (string-to-number (substring priority-str 1))))
     (if (string-empty-p title)
@@ -128,7 +129,7 @@ Shows what the issue will look like, then press C-c C-c to create."
                                 (beads-get-types)
                                 nil t "task"))
          (priority-str (completing-read "Priority: "
-                                         '("P0" "P1" "P2" "P3" "P4")
+                                         (beads--priority-options)
                                          nil t "P2"))
          (priority (string-to-number (substring priority-str 1))))
     (if (string-empty-p title)
@@ -158,11 +159,11 @@ Shows what the issue will look like, then press C-c C-c to create."
         (insert (propertize "Title: " 'face 'bold)
                 (alist-get 'title preview "") "\n")
         (insert (propertize "Type:  " 'face 'bold)
-                (alist-get 'issue_type preview "") "\n")
+                (beads--format-type preview) "\n")
         (insert (propertize "Priority: " 'face 'bold)
-                (format "P%d" (alist-get 'priority preview 2)) "\n")
+                (beads--priority-text (alist-get 'priority preview 2)) "\n")
         (insert (propertize "Status: " 'face 'bold)
-                (alist-get 'status preview "open") "\n")
+                (beads--status-text (alist-get 'status preview "open")) "\n")
         (insert "\n" (make-string 40 ?─) "\n")
         (insert (propertize "C-c C-c" 'face 'help-key-binding)
                 " to create, "
@@ -307,10 +308,10 @@ Press `q' to close the stats window."
             (insert (propertize "Beads Project Statistics\n" 'face 'bold))
             (insert (make-string 25 ?=) "\n\n")
             (insert (format "%-20s %d\n" "Total Issues:" (alist-get 'total_issues stats 0)))
-            (insert (format "%-20s %d\n" "Open:" (alist-get 'open_issues stats 0)))
-            (insert (format "%-20s %d\n" "In Progress:" (alist-get 'in_progress_issues stats 0)))
-            (insert (format "%-20s %d\n" "Closed:" (alist-get 'closed_issues stats 0)))
-            (insert (format "%-20s %d\n" "Blocked:" (alist-get 'blocked_issues stats 0)))
+            (dolist (field '(("open" . open_issues) ("in_progress" . in_progress_issues)
+                             ("closed" . closed_issues) ("blocked" . blocked_issues)))
+              (insert (format "%-20s %d\n" (concat (capitalize (beads--status-text (car field))) ":")
+                              (alist-get (cdr field) stats 0))))
             (insert (format "%-20s %d\n" "Ready:" (alist-get 'ready_issues stats 0)))
             (let ((lead-time (alist-get 'average_lead_time_hours stats)))
               (when (and lead-time (> lead-time 0))
@@ -337,11 +338,10 @@ Select a status to filter, or \"all\" to clear the filter."
   (interactive)
   (unless (derived-mode-p 'beads-list-mode)
     (user-error "Not in beads list mode"))
-  (let* ((choices '("all" "open" "in_progress" "blocked" "hooked" "closed"))
+  (let* ((choices (cons "all" beads--issue-statuses))
          (current (when beads-list--filter
                     (plist-get (plist-get beads-list--filter :config) :value)))
-         (status (completing-read "Filter by status: " choices nil t
-                                  (or current ""))))
+         (status (beads--read-status "Filter by status: " choices (or current "all"))))
     (setq beads-list--filter
           (unless (string= status "all")
             (beads-filter-by-status status)))
@@ -353,7 +353,7 @@ Select a priority to filter, or \"all\" to clear the filter."
   (interactive)
   (unless (derived-mode-p 'beads-list-mode)
     (user-error "Not in beads list mode"))
-  (let* ((choices '("all" "P0" "P1" "P2" "P3" "P4"))
+  (let* ((choices (cons "all" (beads--priority-options)))
          (current (when beads-list--filter
                     (let ((val (plist-get (plist-get beads-list--filter :config) :value)))
                       (when (numberp val) (format "P%d" val)))))

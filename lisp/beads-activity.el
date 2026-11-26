@@ -26,6 +26,7 @@
 ;;; Code:
 
 (require 'beads-core)
+(require 'beads-faces)
 
 (defgroup beads-activity nil
   "Activity feed for Beads."
@@ -211,7 +212,7 @@ TYPE filters to this event type."
           (insert " ")
           (insert (propertize glyph 'face face))
           (insert " ")
-          (insert (propertize (or issue-id "???") 'face 'bold))
+          (insert (propertize (beads--display-id (or issue-id "???")) 'face 'bold))
           (when actor
             (insert " ")
             (insert (propertize (format "@%s" actor) 'face 'beads-activity-actor)))

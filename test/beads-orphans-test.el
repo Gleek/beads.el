@@ -103,7 +103,7 @@
                               (latest_commit . "abc123")
                               (latest_commit_message . "Fix something"))))
     (let ((content (buffer-string)))
-      (should (string-match-p "bd-test" content))
+      (should (string-match-p "test \\[" content))
       (should (string-match-p "Test orphan" content))
       (should (string-match-p "abc123" content)))))
 
@@ -117,7 +117,7 @@
                               (latest_commit . "abc123")
                               (latest_commit_message . "Fix"))))
     (goto-char (point-min))
-    (search-forward "bd-test")
+    (search-forward "test [")
     (should (equal (get-text-property (point) 'beads-orphan-id) "bd-test"))))
 
 ;;; Error handling tests

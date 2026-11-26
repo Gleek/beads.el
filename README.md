@@ -434,8 +434,15 @@ Acceptance Criteria, epics need Success Criteria.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `beads-type-style` | `'full` | `'full` for full names, `'short` for 4-char |
+| `beads-type-style` | `'icon` | Use emoji for known types, or choose `'full` or `'short` for text |
 | `beads-type-glyph` | `nil` | Show unicode glyphs for special types |
+| `beads-created-date-format` | `'relative` | Use ages such as `10h ago` or set to `'absolute` for dates |
+| `beads-id-style` | `'short` | Show issue suffixes such as `8uh.2`, or set to `'full` |
+
+Hover over a compact ID to see its full value. The list and hierarchy show full
+IDs when multiple issues share a suffix.
+Built-in statuses use labels such as `doing`, `block`, and `defer`. Hover to see
+the stored status.
 
 ### P0 Priority Highlighting
 

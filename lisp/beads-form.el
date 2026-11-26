@@ -28,6 +28,7 @@
 (require 'wid-edit)
 (require 'cl-lib)
 (require 'beads-client)
+(require 'beads-faces)
 
 (declare-function beads-show-hint "beads")
 (declare-function vui-mount "vui")
@@ -213,7 +214,7 @@ Derives from `vui-mode' and adds form-specific keybindings.
 
 (defun beads-form--render (issue)
   "Render form widgets for ISSUE."
-  (widget-insert (propertize (format "Edit Issue: %s\n" (alist-get 'id issue))
+  (widget-insert (propertize (format "Edit Issue: %s\n" (beads--display-id (alist-get 'id issue)))
                              'face 'bold))
   (widget-insert (propertize "C-c C-c to save, C-c C-k to cancel\n\n"
                              'face 'shadow))
@@ -224,12 +225,12 @@ Derives from `vui-mode' and adds form-specific keybindings.
   (widget-insert "\n")
   (beads-form--add-field 'status "Status" 'menu-choice
                          (alist-get 'status issue "open")
-                         :choices '("open" "in_progress" "blocked" "hooked" "closed"))
+                         :choices (beads--status-options beads--issue-statuses))
 
   (widget-insert "  ")
   (beads-form--add-field 'priority "Priority" 'menu-choice
                          (format "P%d" (alist-get 'priority issue 2))
-                         :choices '("P0" "P1" "P2" "P3" "P4"))
+                         :choices (beads--priority-options))
 
   (widget-insert "  ")
   (let* ((current-type (alist-get 'issue_type issue "task"))
@@ -285,7 +286,10 @@ Derives from `vui-mode' and adds form-specific keybindings.
             (let ((choices (plist-get args :choices)))
               (apply #'widget-create 'menu-choice
                      :value value
-                     (mapcar (lambda (c) (list 'item :tag c :value c))
+                     (mapcar (lambda (choice)
+                               (if (consp choice)
+                                   (list 'item :tag (cdr choice) :value (car choice))
+                                 (list 'item :tag choice :value choice)))
                              choices)))))))
     (push (cons name widget) beads-form--widgets)))
 

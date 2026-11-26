@@ -137,7 +137,7 @@
                     (type . "bug")
                     (missing . ["## Acceptance Criteria"]))])))
     (let ((content (buffer-string)))
-      (should (string-match-p "bd-001" content))
+      (should (string-match-p "001 " content))
       (should (string-match-p "Test bug" content))
       (should (string-match-p "Bug" content))
       (should (string-match-p "Acceptance Criteria" content)))))
@@ -167,7 +167,7 @@
                     (type . "task")
                     (missing . ["## Acceptance Criteria"]))])))
     (goto-char (point-min))
-    (search-forward "bd-001")
+    (search-forward "001 ")
     (should (equal (get-text-property (point) 'beads-lint-id) "bd-001"))))
 
 (ert-deftest beads-lint-test-render-filter-indicator ()

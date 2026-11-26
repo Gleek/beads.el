@@ -66,7 +66,7 @@
                    (issue_type . "task"))))
       (beads-detail--render issue)
       (goto-char (point-min))
-      (should (search-forward "bd-test123" nil t))
+      (should (search-forward "[test123]" nil t))
       (should (search-forward "Test Issue Title" nil t)))))
 
 (ert-deftest beads-detail-test-render-inserts-metadata ()
@@ -79,9 +79,10 @@
                    (issue_type . "bug"))))
       (beads-detail--render issue)
       (let ((buffer-content (buffer-string)))
-        (should (string-match-p "in_progress" buffer-content))
+        (should (string-match-p "Status: doing" buffer-content))
         (should (string-match-p "1" buffer-content))
-        (should (string-match-p "bug" buffer-content))))))
+        (should (string-match-p (regexp-quote (concat "Type: " (beads--format-type issue)))
+                                buffer-content))))))
 
 (ert-deftest beads-detail-test-render-created-by-present ()
   "Test that beads-detail--render shows created_by when present."
@@ -254,8 +255,9 @@
                                    (dependency_type . "related"))]))))
       (beads-detail--render issue)
       (goto-char (point-min))
-      (should (search-forward "bd-dep1" nil t))
-      (should (search-forward "bd-dep2" nil t)))))
+      (should (search-forward "dep1" nil t))
+      (should (equal (button-get (button-at (1- (point))) 'help-echo) "Click to view bd-dep1"))
+      (should (search-forward "dep2" nil t)))))
 
 (ert-deftest beads-detail-test-render-dependencies-absent ()
   "Test that beads-detail--render handles missing dependencies gracefully."
@@ -296,19 +298,20 @@
         (should-not (string-match-p "Labels:" buffer-content))))))
 
 (ert-deftest beads-detail-test-render-timestamps ()
-  "Test that beads-detail--render shows created and updated timestamps."
-  (with-temp-buffer
-    (let ((issue '((id . "bd-test")
-                   (title . "Test")
-                   (status . "open")
-                   (priority . 2)
-                   (issue_type . "task")
-                   (created_at . "2025-01-01T10:00:00Z")
-                   (updated_at . "2025-01-02T11:00:00Z"))))
-      (beads-detail--render issue)
-      (let ((buffer-content (buffer-string)))
-        (should (string-match-p "2025-01-01" buffer-content))
-        (should (string-match-p "2025-01-02" buffer-content))))))
+  "Both renderers show a muted creation age and an absolute update date."
+  (let ((issue '((id . "bd-test") (title . "Test") (status . "open")
+                 (priority . 2) (issue_type . "task")
+                 (created_at . "2025-01-01T10:00:00Z")
+                 (updated_at . "2025-01-02T11:00:00Z"))))
+    (dolist (vui '(nil t))
+      (with-temp-buffer
+        (if vui (beads-detail--render-vui (current-buffer) issue)
+          (beads-detail--render issue))
+        (goto-char (point-min))
+        (should (re-search-forward "Created:[ \t]+\\([0-9]+[ywdhm] ago\\)" nil t))
+        (let ((face (get-text-property (match-beginning 1) 'face)))
+          (should (memq 'beads-issue-metadata (ensure-list face))))
+        (should (search-forward "2025-01-02" nil t))))))
 
 (ert-deftest beads-detail-test-render-assignee-present ()
   "Test that beads-detail--render shows assignee when present."
@@ -333,7 +336,7 @@
                    (issue_type . "task"))))
       (beads-detail--render issue)
       (goto-char (point-min))
-      (should (search-forward "bd-minimal" nil t))
+      (should (search-forward "[minimal]" nil t))
       (should (search-forward "Minimal Issue" nil t)))))
 
 (ert-deftest beads-detail-test-render-all-fields ()
@@ -354,14 +357,14 @@
                    (updated_at . "2025-01-02T11:00:00Z"))))
       (beads-detail--render issue)
       (let ((buffer-content (buffer-string)))
-        (should (string-match-p "bd-full" buffer-content))
+        (should (string-match-p (regexp-quote "[full]") buffer-content))
         (should (string-match-p "Full Issue" buffer-content))
         (should (string-match-p "Full description" buffer-content))
         (should (string-match-p "Design notes" buffer-content))
         (should (string-match-p "Acceptance criteria" buffer-content))
         (should (string-match-p "bob" buffer-content))
         (should (string-match-p "frontend" buffer-content))
-        (should (string-match-p "bd-dep1" buffer-content))))))
+        (should (string-match-p "dep1 +(blocks)" buffer-content))))))
 
 (ert-deftest beads-detail-test-render-parent-present ()
   "Test that beads-detail--render shows parent link when present."
@@ -374,8 +377,7 @@
                    (parent_id . "bd-parent"))))
       (beads-detail--render issue)
       (let ((buffer-content (buffer-string)))
-        (should (string-match-p "Parent:" buffer-content))
-        (should (string-match-p "bd-parent" buffer-content))))))
+        (should (string-match-p "Parent: parent" buffer-content))))))
 
 (ert-deftest beads-detail-test-render-parent-absent ()
   "Test that beads-detail--render handles missing parent gracefully."
@@ -811,7 +813,7 @@
           (beads-detail--render issue))
         (let ((text (buffer-string)))
           (should (string-match-p "Parent:.*root" text))
-          (should (string-match-p "Subtasks:\n.*child.*Done task.*closed" text))
+          (should (string-match-p "Subtasks:\n.*child.*Done task.*done" text))
           (should (string-match-p "^Dependents: *\n.*blocked" text))
           (should-not (string-match-p "Depends on:" text)))))))
 

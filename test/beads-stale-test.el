@@ -147,7 +147,7 @@
                             (status . "open")
                             (updated_at . "2025-01-01T00:00:00Z"))))
     (let ((content (buffer-string)))
-      (should (string-match-p "bd-test" content))
+      (should (string-match-p "test " content))
       (should (string-match-p "Test stale issue" content))
       (should (string-match-p "open" content)))))
 
@@ -161,7 +161,7 @@
                             (status . "open")
                             (updated_at . "2025-01-01T00:00:00Z"))))
     (goto-char (point-min))
-    (search-forward "bd-test")
+    (search-forward "test ")
     (should (equal (get-text-property (point) 'beads-stale-id) "bd-test"))))
 
 ;;; Error handling tests

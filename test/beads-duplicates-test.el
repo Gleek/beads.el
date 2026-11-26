@@ -133,8 +133,8 @@
     (let ((content (buffer-string)))
       (should (string-match-p "Group 1" content))
       (should (string-match-p "Test duplicate" content))
-      (should (string-match-p "bd-001" content))
-      (should (string-match-p "bd-002" content)))))
+      (should (string-match-p "001 " content))
+      (should (string-match-p "002 " content)))))
 
 (ert-deftest beads-duplicates-test-render-sets-text-properties ()
   "Test that beads-duplicates--render sets text properties."
@@ -148,7 +148,7 @@
                    (issues . [((id . "bd-001") (status . "open") (references . 0))
                               ((id . "bd-002") (status . "open") (references . 0))]))])))
     (goto-char (point-min))
-    (search-forward "bd-001")
+    (search-forward "001 ")
     (should (equal (get-text-property (point) 'beads-duplicate-id) "bd-001"))))
 
 ;;; Error handling tests

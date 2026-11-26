@@ -20,13 +20,7 @@
 
 ;;; Commentary:
 
-;; Foundation module for vui.el-based UI components in beads.el.
-;; Provides contexts, shared state, and common utilities for
-;; declarative UI rendering.
-;;
-;; Contexts defined:
-;; - `beads-issue': Current issue data, consumed via (use-beads-issue)
-;; - `beads-callbacks': Refresh/navigate callbacks, consumed via (use-beads-callbacks)
+;; vui.el components for Beads issue details and forms.
 
 ;;; Code:
 
@@ -45,42 +39,6 @@
 (defgroup beads-vui nil
   "VUI-based UI components for Beads."
   :group 'beads)
-
-;;; Contexts
-
-(vui-defcontext beads-issue nil
-  "Context providing current issue data to nested components.
-Access via (use-beads-issue) which returns the issue alist.")
-
-(vui-defcontext beads-callbacks nil
-  "Context providing callback functions to nested components.
-Access via (use-beads-callbacks) which returns a plist with:
-  :on-refresh - Function to call after edits
-  :on-navigate - Function to navigate to an issue ID")
-
-;;; Field value helpers
-
-(defun beads-vui-issue-get (issue key &optional default)
-  "Get KEY from ISSUE alist, or DEFAULT if not found."
-  (or (alist-get key issue) default))
-
-;;; Status face helper
-
-(defun beads-vui-status-face (status)
-  "Return face for STATUS string."
-  (pcase status
-    ("closed" 'beads-status-closed)
-    ("in_progress" 'beads-status-in-progress)
-    ("blocked" 'beads-status-blocked)
-    ("hooked" 'beads-status-hooked)
-    (_ 'beads-status-open)))
-
-(defun beads-vui-priority-face (priority)
-  "Return face for PRIORITY number."
-  (pcase priority
-    (0 'beads-priority-p0)
-    (1 'beads-priority-p1)
-    (_ nil)))
 
 ;;; Edit callbacks factory
 
@@ -101,7 +59,7 @@ Calls ON-REFRESH after successful edit."
         ('status
          (when (beads-edit-field-completing
                 id :status value "Status: "
-                '("open" "in_progress" "blocked" "hooked" "closed"))
+                beads--issue-statuses)
            (when on-refresh (funcall on-refresh))))
         ('issue_type
          (when (beads-edit-field-completing
@@ -111,7 +69,7 @@ Calls ON-REFRESH after successful edit."
         ('priority
          (let* ((priority-str (format "P%d" value))
                 (new-value (completing-read "Priority: "
-                                            '("P0" "P1" "P2" "P3" "P4")
+                                            (beads--priority-options)
                                             nil t priority-str)))
            (unless (string= new-value priority-str)
              (let ((new-priority (string-to-number (substring new-value 1))))
@@ -128,21 +86,10 @@ Calls ON-REFRESH after successful edit."
 
 ;;; Navigation helpers
 
-(defun beads-vui-navigate-to-issue (issue-id &optional navigate-fn)
-  "Navigate to ISSUE-ID using NAVIGATE-FN or default behavior."
-  (if navigate-fn
-      (funcall navigate-fn issue-id)
-    (when-let ((issue (beads-client-show issue-id)))
-      (beads-detail-open issue))))
-
-;;; Timestamp formatting
-
-(defun beads-vui-format-timestamp (timestamp)
-  "Format TIMESTAMP string for display (date only)."
-  (if (stringp timestamp)
-      (let ((parts (split-string timestamp "T")))
-        (or (car parts) timestamp))
-    (format "%s" timestamp)))
+(defun beads-vui-navigate-to-issue (issue-id)
+  "Navigate to ISSUE-ID."
+  (when-let* ((issue (beads-client-show issue-id)))
+    (beads-detail-open issue)))
 
 ;;; Markdown rendering
 
@@ -156,17 +103,7 @@ will be fontified with markdown highlighting."
 (defun beads-vui-fontify-markdown (text)
   "Fontify TEXT with markdown-mode if available and enabled.
 Returns the fontified string, or original text if disabled."
-  (if (and beads-vui-render-markdown
-           (fboundp 'markdown-mode)
-           (stringp text)
-           (not (string-empty-p text)))
-      (with-temp-buffer
-        (insert text)
-        (delay-mode-hooks (markdown-mode))
-        (font-lock-mode 1)
-        (font-lock-ensure)
-        (buffer-string))
-    (or text "")))
+  (beads--fontify-markdown (or text "") beads-vui-render-markdown))
 
 (defun beads-vui--truncate-multiline (text max-lines max-width)
   "Truncate TEXT to MAX-LINES lines, each at most MAX-WIDTH chars.
@@ -183,12 +120,12 @@ Shows ellipsis if truncated."
 
 ;;; Common component definitions
 
-(vui-defcomponent beads-vui-labeled-value (label value &key face)
-  "Display a LABEL: VALUE pair with optional FACE for the value."
+(vui-defcomponent beads-vui-labeled-value (label value)
+  "Display a LABEL: VALUE pair."
   :render
   (vui-hstack
    (vui-text (concat label ": ") :face 'bold)
-   (vui-text (or value "") :face (or face 'default))))
+   (vui-text (or value ""))))
 
 (vui-defcomponent beads-vui-section-header (title)
   "Display a section header with TITLE."
@@ -202,7 +139,9 @@ Shows ellipsis if truncated."
   "Display clickable ISSUE-ID button.
 ON-CLICK is called when clicked, defaults to navigation."
   :render
-  (vui-button issue-id
+  (vui-button (beads--display-id issue-id)
+              :help-echo issue-id
+              :face 'beads-issue-metadata
               :on-click (or on-click
                             (lambda ()
                               (beads-vui-navigate-to-issue issue-id)))))
@@ -215,7 +154,7 @@ FACE applies to value, ON-EDIT called when edit button clicked."
   :render
   (vui-hstack
    (vui-text (concat label ": ") :face 'bold)
-   (vui-text (or value "") :face (or face 'default))
+   (vui-text (or value "") :face face)
    (when on-edit
      (vui-fragment
       (vui-text " ")
@@ -225,9 +164,7 @@ FACE applies to value, ON-EDIT called when edit button clicked."
   "Display metadata row for ISSUE with status, priority, type, etc.
 When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
   :render
-  (let ((status (alist-get 'status issue))
-        (priority (alist-get 'priority issue))
-        (assignee (alist-get 'assignee issue))
+  (let ((assignee (alist-get 'assignee issue))
         (created-by (alist-get 'created_by issue))
         (created (alist-get 'created_at issue))
         (updated (alist-get 'updated_at issue))
@@ -238,14 +175,12 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
       :spacing 5
       (vui-component 'beads-vui-editable-field
                      :label "Status"
-                     :value status
-                     :face (beads-vui-status-face status)
+                     :value (beads--format-status issue)
                      :on-edit (when editable
                                 (beads-vui-make-edit-handler issue 'status on-refresh)))
       (vui-component 'beads-vui-editable-field
                      :label "Priority"
-                     :value (format "P%d" priority)
-                     :face (beads-vui-priority-face priority)
+                     :value (beads--format-priority issue)
                      :on-edit (when editable
                                 (beads-vui-make-edit-handler issue 'priority on-refresh)))
       (vui-component 'beads-vui-editable-field
@@ -266,11 +201,11 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
       (when created
         (vui-component 'beads-vui-labeled-value
                        :label "Created"
-                       :value (beads-vui-format-timestamp created)))
+                       :value (beads--format-created-date created)))
       (when updated
         (vui-component 'beads-vui-labeled-value
                        :label "Updated"
-                       :value (beads-vui-format-timestamp updated))))
+                       :value (beads--format-absolute-date updated))))
      (when parent-id
        (vui-hstack
         (vui-text "Parent: " :face 'bold)
@@ -349,7 +284,7 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
      (vui-text " ")
      (vui-text (truncate-string-to-width title 40 nil nil "…"))
      (when status
-       (vui-text (format " [%s]" status) :face (beads-vui-status-face status)))
+       (vui-text (concat " [" (beads--status-text status) "]")))
      (when (and dep-type (not (string= dep-type "parent-child")))
        (vui-text (format " (%s)" dep-type) :face 'shadow)))))
 
@@ -390,7 +325,7 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
      (vui-hstack
       (vui-text (format "[%s] " author) :face 'bold)
       (when created
-        (vui-text (beads-vui-format-timestamp created) :face 'shadow)))
+        (vui-text (beads--format-created-date created) :face 'shadow)))
      (vui-text (beads-vui-fontify-markdown text))
      (vui-newline))))
 
@@ -409,44 +344,40 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
 
 ;;; Main detail view component
 
-(vui-defcomponent beads-vui-detail-view (issue &key on-refresh on-navigate editable)
+(vui-defcomponent beads-vui-detail-view (issue &key on-refresh editable)
   "Complete detail view for ISSUE.
-ON-REFRESH is called after edits, ON-NAVIGATE for issue navigation.
+ON-REFRESH is called after edits.
 When EDITABLE is non-nil, show inline edit buttons."
   :render
   (let ((id (alist-get 'id issue))
         (title (alist-get 'title issue "")))
-    (beads-callbacks-provider
-     (list :on-refresh on-refresh :on-navigate on-navigate)
-     (beads-issue-provider
-      issue
-      (vui-vstack
-       (vui-hstack
-        (vui-text (format "[%s] " id) :face 'bold)
-        (vui-text title :face '(:height 1.2 :weight bold))
-        (when editable
-          (vui-fragment
-           (vui-text " ")
-           (vui-button "edit title"
-                       :on-click (beads-vui-make-edit-handler issue 'title on-refresh)
-                       :face 'link))))
-       (vui-newline)
-       (vui-text (make-string 60 ?═))
-       (vui-newline)
-       (vui-component 'beads-vui-metadata-row
-                      :issue issue
-                      :editable editable
-                      :on-refresh on-refresh)
-       (vui-newline)
-       (vui-text (make-string 60 ?─))
-       (vui-newline)
-       (vui-newline)
-       (vui-component 'beads-vui-content-sections
-                      :issue issue
-                      :editable editable
-                      :on-refresh on-refresh)
-       (vui-component 'beads-vui-relationships :issue issue)
-       (vui-component 'beads-vui-comments :issue issue))))))
+    (vui-vstack
+     (vui-hstack
+      (vui-text (format "[%s] " (beads--display-id id)) :face 'beads-issue-metadata)
+      (vui-text title :face '(:height 1.2 :weight bold))
+      (when editable
+        (vui-fragment
+         (vui-text " ")
+         (vui-button "edit title"
+                     :on-click (beads-vui-make-edit-handler issue 'title on-refresh)
+                     :face 'link))))
+     (vui-newline)
+     (vui-text (make-string 60 ?═))
+     (vui-newline)
+     (vui-component 'beads-vui-metadata-row
+                    :issue issue
+                    :editable editable
+                    :on-refresh on-refresh)
+     (vui-newline)
+     (vui-text (make-string 60 ?─))
+     (vui-newline)
+     (vui-newline)
+     (vui-component 'beads-vui-content-sections
+                    :issue issue
+                    :editable editable
+                    :on-refresh on-refresh)
+     (vui-component 'beads-vui-relationships :issue issue)
+     (vui-component 'beads-vui-comments :issue issue))))
 
 ;;; Form components
 
@@ -551,7 +482,7 @@ edit buffers and save directly - they are not part of the form save."
       (setq beads-form--vui-cancel-action on-cancel)
       nil)
     (vui-vstack
-     (vui-text (format "Edit Issue: %s" id) :face 'bold)
+     (vui-text (format "Edit Issue: %s" (beads--display-id id)) :face 'bold)
      (vui-text "C-c C-c to save, C-c C-k to cancel" :face 'shadow)
      (vui-newline)
      (vui-component 'beads-vui-form-field
@@ -563,13 +494,13 @@ edit buffers and save directly - they are not part of the form save."
                     :label "Status"
                     :label-width 14
                     :value status
-                    :choices '("open" "in_progress" "blocked" "hooked" "closed")
+                    :choices (beads--status-options beads--issue-statuses)
                     :on-change (lambda (v) (vui-set-state :status v)))
      (vui-component 'beads-vui-form-select
                     :label "Priority"
                     :label-width 14
                     :value priority
-                    :choices '("P0" "P1" "P2" "P3" "P4")
+                    :choices (beads--priority-options)
                     :on-change (lambda (v) (vui-set-state :priority v)))
      (vui-component 'beads-vui-form-select
                     :label "Type"

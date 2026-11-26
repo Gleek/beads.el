@@ -26,6 +26,7 @@
 ;;; Code:
 
 (require 'beads-core)
+(require 'beads-faces)
 
 (declare-function beads-client-update "beads-client")
 
@@ -43,8 +44,9 @@
 When nil, show all statuses.  Otherwise, filter to this status."
   :type '(choice (const :tag "All" nil)
                  (const :tag "Open" "open")
-                 (const :tag "In Progress" "in_progress")
-                 (const :tag "Blocked" "blocked"))
+                 (const :tag "Doing" "in_progress")
+                 (const :tag "Block" "blocked")
+                 (const :tag "Defer" "deferred"))
   :group 'beads-stale)
 
 (defvar-local beads-stale--data nil
@@ -107,7 +109,7 @@ Optional STATUS filters by issue status."
       (dolist (issue issues)
         (let* ((id (alist-get 'id issue))
                (title (alist-get 'title issue ""))
-               (status (alist-get 'status issue))
+               (status (beads--format-status issue))
                (updated (alist-get 'updated_at issue))
                (days-ago (beads-stale--days-ago updated))
                (updated-display (if (and updated (stringp updated))
@@ -117,7 +119,7 @@ Optional STATUS filters by issue status."
                                     (concat (substring title 0 37) "...")
                                   title))
                (start (point)))
-          (insert (propertize (format "%-12s" id) 'face 'bold))
+          (insert (propertize (format "%-12s" (beads--display-id id)) 'face 'bold))
           (insert (format " %-12s " status))
           (insert (propertize (format "%3dd ago" days-ago)
                               'face (if (> days-ago 60) 'error 'warning)))
@@ -204,10 +206,9 @@ STATUS optionally filters by issue status."
 (defun beads-stale-set-filter (status)
   "Set the status filter to STATUS and refresh."
   (interactive
-   (list (let ((choice (completing-read
-                        "Filter by status: "
-                        '("all" "open" "in_progress" "blocked")
-                        nil t)))
+   (list (let ((choice (beads--read-status "Filter by status: "
+                                         '("all" "open" "in_progress" "blocked" "deferred")
+                                         (or beads-stale--status "all"))))
            (if (string= choice "all") nil choice))))
   (unless (derived-mode-p 'beads-stale-mode)
     (user-error "Not in beads-stale-mode"))

@@ -25,6 +25,7 @@
 ;;; Code:
 
 (require 'beads-client)
+(require 'beads-faces)
 (require 'beads-backend)
 (require 'beads-edit)
 (require 'beads-filter)
@@ -79,7 +80,7 @@ Only applies when `beads-detail-use-vui' is non-nil."
   :group 'beads-detail)
 
 (defface beads-detail-id-face
-  '((t :weight bold))
+  '((t :inherit beads-issue-metadata))
   "Face for issue ID in detail view.")
 
 (defface beads-detail-title-face
@@ -354,7 +355,7 @@ Uses CLI fallback since RPC does not support comment_add."
          (status (alist-get 'status issue)))
     (when (beads-edit-field-completing
            id :status status "Status: "
-           '("open" "in_progress" "blocked" "hooked" "closed"))
+           beads--issue-statuses)
       (beads-detail-refresh))))
 
 (defun beads-detail-edit-priority ()
@@ -364,7 +365,7 @@ Uses CLI fallback since RPC does not support comment_add."
          (id (alist-get 'id issue))
          (priority (alist-get 'priority issue))
          (priority-str (format "P%d" priority))
-         (choices '("P0" "P1" "P2" "P3" "P4")))
+         (choices (beads--priority-options)))
     (when-let ((new-value (completing-read "Priority: " choices nil t priority-str)))
       (unless (string= new-value priority-str)
         (let ((new-priority (string-to-number (substring new-value 1))))
@@ -453,21 +454,15 @@ Uses CLI fallback since RPC does not support comment_add."
 (defun beads-detail--render-vui (buffer issue)
   "Render ISSUE into BUFFER using vui.el components."
   (require 'beads-vui)
-  (let ((refresh-fn (lambda ()
-                      (beads-detail-refresh)))
-        (navigate-fn (lambda (id)
-                       (when-let ((target (beads-client-show id)))
-                         (beads-detail-open target)))))
-    (with-current-buffer buffer
-      (unless (derived-mode-p 'beads-detail-vui-mode)
-        (beads-detail-vui-mode)))
-    (save-window-excursion
-      (vui-mount (vui-component 'beads-vui-detail-view
-                                :issue issue
-                                :on-refresh refresh-fn
-                                :on-navigate navigate-fn
-                                :editable beads-detail-vui-editable)
-                 (buffer-name buffer)))))
+  (with-current-buffer buffer
+    (unless (derived-mode-p 'beads-detail-vui-mode)
+      (beads-detail-vui-mode)))
+  (save-window-excursion
+    (vui-mount (vui-component 'beads-vui-detail-view
+                              :issue issue
+                              :on-refresh #'beads-detail-refresh
+                              :editable beads-detail-vui-editable)
+               (buffer-name buffer))))
 
 (defun beads-detail--render (issue)
   "Insert formatted ISSUE content into current buffer."
@@ -506,26 +501,23 @@ Uses CLI fallback since RPC does not support comment_add."
   "Insert ID and title for ISSUE."
   (let ((id (alist-get 'id issue))
         (title (alist-get 'title issue "")))
-    (insert (propertize (format "[%s] " id) 'face 'beads-detail-id-face))
+    (insert (propertize (format "[%s] " (beads--display-id id)) 'face 'beads-detail-id-face))
     (insert (propertize title 'face 'beads-detail-title-face))))
 
 (defun beads-detail--insert-metadata (issue)
   "Insert status, priority, type, assignee, and labels for ISSUE."
-  (let ((status (alist-get 'status issue))
-        (priority (alist-get 'priority issue))
-        (type (alist-get 'issue_type issue))
-        (assignee (alist-get 'assignee issue))
+  (let ((assignee (alist-get 'assignee issue))
         (created-by (alist-get 'created_by issue))
         (created (alist-get 'created_at issue))
         (updated (alist-get 'updated_at issue))
         (labels (alist-get 'labels issue))
         (parent-id (beads-client-issue-parent issue)))
 
-    (beads-detail--insert-field "Status" status)
+    (beads-detail--insert-field "Status" (beads--format-status issue))
     (insert "     ")
-    (beads-detail--insert-field "Priority" (format "P%d" priority))
+    (beads-detail--insert-field "Priority" (beads--format-priority issue))
     (insert "     ")
-    (beads-detail--insert-field "Type" type)
+    (beads-detail--insert-field "Type" (beads--format-type issue))
     (insert "\n")
 
     (when assignee
@@ -535,10 +527,10 @@ Uses CLI fallback since RPC does not support comment_add."
       (beads-detail--insert-field "Created by" created-by)
       (insert "  "))
     (when created
-      (beads-detail--insert-field "Created" (beads-detail--format-timestamp created)))
+      (beads-detail--insert-field "Created" (beads--format-created-date created)))
     (when updated
       (insert "  ")
-      (beads-detail--insert-field "Updated" (beads-detail--format-timestamp updated)))
+      (beads-detail--insert-field "Updated" (beads--format-absolute-date updated)))
     (insert "\n")
 
     (when parent-id
@@ -556,15 +548,17 @@ Uses CLI fallback since RPC does not support comment_add."
 (defun beads-detail--insert-field (label value)
   "Insert a LABEL: VALUE pair."
   (insert (propertize (concat label ": ") 'face 'beads-detail-label-face))
-  (insert (propertize (or value "") 'face 'beads-detail-value-face)))
+  (let ((start (point)))
+    (insert (or value ""))
+    (add-face-text-property start (point) 'beads-detail-value-face t)))
 
 (defun beads-detail--insert-parent-link (parent-id)
   "Insert clickable parent link for PARENT-ID."
   (insert (propertize "Parent: " 'face 'beads-detail-label-face))
-  (insert-text-button parent-id
+  (insert-text-button (beads--display-id parent-id)
                       'action (lambda (_) (beads-detail-goto-parent))
                       'follow-link t
-                      'help-echo "Click to view parent issue"))
+                      'help-echo parent-id))
 
 (defun beads-detail--insert-dep-link (dep)
   "Insert clickable link for dependency/dependent DEP."
@@ -573,7 +567,7 @@ Uses CLI fallback since RPC does not support comment_add."
          (status (alist-get 'status dep))
          (type (alist-get 'dependency_type dep)))
     (insert "  ")
-    (insert-text-button id
+    (insert-text-button (beads--display-id id)
                         'action (lambda (_button)
                                   (condition-case err
                                       (beads-detail-open (beads-client-show id))
@@ -584,7 +578,7 @@ Uses CLI fallback since RPC does not support comment_add."
     (insert " ")
     (insert (truncate-string-to-width title 40 nil nil "…"))
     (when status
-      (insert (format " [%s]" status)))
+      (insert " [" (beads--status-text status) "]"))
     (when (and type (not (string= type "parent-child")))
       (insert (format " (%s)" type)))
     (insert "\n")))
@@ -608,18 +602,8 @@ Uses CLI fallback since RPC does not support comment_add."
         (beads-detail--insert-dep-link dep)))))
 
 (defun beads-detail--fontify-markdown (text)
-  "Fontify TEXT with markdown-mode if available and enabled.
-Returns the fontified string with text properties, or the original text
-if markdown rendering is disabled or markdown-mode is unavailable."
-  (if (and beads-detail-render-markdown
-           (fboundp 'markdown-mode))
-      (with-temp-buffer
-        (insert text)
-        (delay-mode-hooks (markdown-mode))
-        (font-lock-mode 1)
-        (font-lock-ensure)
-        (buffer-string))
-    text))
+  "Fontify TEXT using the detail view's Markdown setting."
+  (beads--fontify-markdown text beads-detail-render-markdown))
 
 (defun beads-detail--insert-section (title content)
   "Insert a section with TITLE and CONTENT."
@@ -652,7 +636,7 @@ COMMENTS is a vector/list of comment objects with id, author, text, created_at."
           (created (alist-get 'created_at comment)))
       (insert (propertize (format "[%s] " author) 'face 'beads-detail-label-face))
       (when created
-        (insert (propertize (beads-detail--format-timestamp created)
+        (insert (propertize (beads--format-created-date created)
                             'face 'shadow)))
       (insert "\n")
       (insert (beads-detail--fontify-markdown text))
@@ -661,15 +645,6 @@ COMMENTS is a vector/list of comment objects with id, author, text, created_at."
 (defun beads-detail--insert-separator (char)
   "Insert a separator line using CHAR."
   (insert (make-string 60 char)))
-
-(defun beads-detail--format-timestamp (timestamp)
-  "Format TIMESTAMP string for display."
-  (if (stringp timestamp)
-      (let ((parts (split-string timestamp "T")))
-        (if (car parts)
-            (car parts)
-          timestamp))
-    (format "%s" timestamp)))
 
 (defun beads-detail--section-positions ()
   "Return sorted list of section header positions.

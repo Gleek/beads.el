@@ -70,10 +70,16 @@
 ;;; Formatter tests (no daemon needed)
 
 (ert-deftest beads-list-test-format-id ()
-  "Test that beads-list--format-id returns the issue ID."
-  (let ((issue '((id . "bd-a1b2")
-                 (title . "Test issue"))))
-    (should (equal (beads-list--format-id issue) "bd-a1b2"))))
+  "Keep subtask suffixes and full IDs for display collisions and actions."
+  (with-temp-buffer
+    (let* ((issue '((id . "chat-v2-backend-8uh.2")))
+           (row (car (beads-list-entries (list issue))))
+           (label (beads-list--format-id issue)))
+      (should (equal label "8uh.2"))
+      (should (equal (get-text-property 0 'help-echo label) "chat-v2-backend-8uh.2"))
+      (should (equal (car row) "chat-v2-backend-8uh.2"))
+      (beads--index-display-ids (list issue '((id . "another-8uh.2"))))
+      (should (equal (beads-list--format-id issue) "chat-v2-backend-8uh.2")))))
 
 (ert-deftest beads-list-test-format-status-open ()
   "Test that beads--format-status formats open status correctly."
@@ -86,29 +92,38 @@
   "Test that beads--format-status formats in_progress status with face."
   (let ((issue '((status . "in_progress"))))
     (let ((result (beads--format-status issue)))
-      (should (equal result "in_progress"))
+      (should (equal result "doing"))
       (should (eq (get-text-property 0 'face result) 'beads-status-in-progress)))))
 
 (ert-deftest beads-list-test-format-status-closed ()
   "Test that beads--format-status formats closed status with face."
   (let ((issue '((status . "closed"))))
     (let ((result (beads--format-status issue)))
-      (should (equal result "closed"))
+      (should (equal result "done"))
       (should (eq (get-text-property 0 'face result) 'beads-status-closed)))))
 
 (ert-deftest beads-list-test-format-status-blocked ()
   "Test that beads--format-status formats blocked status with face."
   (let ((issue '((status . "blocked"))))
     (let ((result (beads--format-status issue)))
-      (should (equal result "blocked"))
+      (should (equal result "block"))
       (should (eq (get-text-property 0 'face result) 'beads-status-blocked)))))
 
 (ert-deftest beads-list-test-format-status-hooked ()
   "Test that beads--format-status formats hooked status with face."
   (let ((issue '((status . "hooked"))))
     (let ((result (beads--format-status issue)))
-      (should (equal result "hooked"))
+      (should (equal result "hook"))
       (should (eq (get-text-property 0 'face result) 'beads-status-hooked)))))
+
+(ert-deftest beads-list-test-format-status-deferred ()
+  "Display a compact label and keep the canonical value in status choices."
+  (let ((result (beads--format-status '((status . "deferred")))))
+    (should (equal result "defer"))
+    (should (eq (get-text-property 0 'face result) 'beads-status-deferred))
+    (should (equal (get-text-property 0 'help-echo result) "deferred"))
+    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "defer")))
+      (should (equal (beads--read-status "Status: " beads--issue-statuses) "deferred")))))
 
 (ert-deftest beads-list-test-format-priority-p0 ()
   "Test that beads--format-priority formats P0 with bold red face."
@@ -125,11 +140,11 @@
       (should (eq (get-text-property 0 'face result) 'beads-priority-p1)))))
 
 (ert-deftest beads-list-test-format-priority-p2 ()
-  "Test that beads--format-priority formats P2 with default face."
+  "Test that beads--format-priority formats P2 with its priority face."
   (let ((issue '((priority . 2))))
     (let ((result (beads--format-priority issue)))
       (should (equal result "P2"))
-      (should (eq (get-text-property 0 'face result) 'default)))))
+      (should (eq (get-text-property 0 'face result) 'beads-priority-p2)))))
 
 (ert-deftest beads-list-test-format-priority-p3 ()
   "Test that beads--format-priority formats P3 correctly."
@@ -298,8 +313,8 @@
     (let* ((entries (beads-list-entries issues))
            (entry (car entries))
            (columns (cadr entry)))
-      (should (equal (aref columns 1) "bd-test"))
-      (should (equal (aref columns 3) "closed"))
+      (should (equal (aref columns 1) "test"))
+      (should (equal (aref columns 3) "done"))
       (should (equal (aref columns 4) "P0"))
       (should (equal (aref columns 5) "feature"))
       (should (equal (aref columns 6) "Test")))))
@@ -709,6 +724,31 @@
         (beads-type-glyph nil))
     (should (null (get-text-property 0 'face
                     (beads--format-type '((issue_type . "my-custom-type"))))))))
+
+(ert-deftest beads-list-test-format-type-icon ()
+  "Known type icons expose the type name and fall back to text."
+  (let ((beads-type-style 'icon) (issue '((issue_type . "task"))))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) t)))
+      (let ((label (beads--format-type issue)))
+        (should (equal label "📋"))
+        (should (equal (get-text-property 0 'help-echo label) "task"))))
+    (cl-letf (((symbol-function 'char-displayable-p) (lambda (_) nil)))
+      (should (equal (beads--format-type issue) "task")))))
+
+(ert-deftest beads-list-test-created-date-display-and-sorting ()
+  "Relative ages sort chronologically even when the date column moves."
+  (let* ((beads-list-columns '(title date id))
+         (beads-created-date-format 'relative)
+         (now (current-time))
+         (earlier (format-time-string "%FT%TZ" (time-subtract now (* 22 86400)) t))
+         (later (format-time-string "%FT%TZ" (time-subtract now (+ (* 10 3600) 60)) t))
+         (entries (beads-list-entries `(((id . "later") (created_at . ,later))
+                                       ((id . "earlier") (created_at . ,earlier))))))
+    (should (equal (aref (cadar entries) 2) "10h ago"))
+    (should (equal (aref (cadadr entries) 2) "3w ago"))
+    (should (beads-list--sort-by-date (cadr entries) (car entries)))
+    (let ((beads-created-date-format 'absolute))
+      (should (equal (beads--format-created-date later) (substring later 0 10))))))
 
 (provide 'beads-list-test)
 ;;; beads-list-test.el ends here

@@ -28,6 +28,7 @@
 (require 'json)
 (require 'beads-backend)
 (require 'beads-core)
+(require 'beads-faces)
 
 (defgroup beads-duplicates nil
   "Duplicate detection for Beads."
@@ -98,7 +99,7 @@ The --no-daemon flag is handled by the backend's cli-extra-flags."
                                 'face 'beads-duplicates-group-header))
             (dolist (issue issues-list)
               (let* ((id (alist-get 'id issue))
-                     (status (alist-get 'status issue))
+                     (status (beads--format-status issue))
                      (refs (alist-get 'references issue 0))
                      (is-target (string= id target))
                      (is-source (member id sources-list))
@@ -110,7 +111,7 @@ The --no-daemon flag is handled by the backend's cli-extra-flags."
                                    (t " ")))
                      (start (point)))
                 (insert (format " %s " marker))
-                (insert (propertize (format "%-12s" id) 'face face))
+                (insert (propertize (format "%-12s" (beads--display-id id)) 'face face))
                 (insert (format " [%s] refs:%d" status refs))
                 (when is-target
                   (insert (propertize " (keep)" 'face 'beads-duplicates-target)))

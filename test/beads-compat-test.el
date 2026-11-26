@@ -234,7 +234,7 @@
             (let ((default-directory nested))
               (cl-letf (((symbol-function 'display-buffer) (lambda (&rest _) nil)))
                 (beads-detail-open issue))))
-          (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "closed"))
+          (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "done"))
                     ((symbol-function 'beads-client-update)
                      (lambda (&rest args) (setq update (cons default-directory args)) closed))
                     ((symbol-function 'beads-client-show) (lambda (_id) closed))

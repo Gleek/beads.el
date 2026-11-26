@@ -447,8 +447,8 @@ The title column uses the space left by the other columns and adjusts when its
 window changes width.
 Hover over a compact ID to see its full value. The list and hierarchy show full
 IDs when multiple issues share a suffix.
-Built-in statuses use labels such as `doing`, `block`, and `defer`. Hover to see
-the stored status.
+Built-in statuses use labels such as `doing`, `block`, `defer`, and `close`.
+Hover to see the stored status.
 
 ### P0 Priority Highlighting
 

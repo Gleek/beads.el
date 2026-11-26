@@ -32,7 +32,7 @@
 (ert-deftest beads-filter-test-by-status ()
   "Test status filter."
   (let ((filter (beads-filter-by-status "closed")))
-    (should (equal (beads-filter-name filter) "status:done"))
+    (should (equal (beads-filter-name filter) "status:close"))
     (let ((result (beads-filter-apply filter beads-filter-test--issues)))
       (should (= (length result) 1))
       (should (string= (alist-get 'id (car result)) "TEST-3")))))
@@ -106,7 +106,7 @@
   "Test filter negation."
   (let* ((filter (beads-filter-by-status "closed"))
          (negated (beads-filter-negate filter)))
-    (should (equal (beads-filter-name negated) "!status:done"))
+    (should (equal (beads-filter-name negated) "!status:close"))
     (let ((result (beads-filter-apply negated beads-filter-test--issues)))
       (should (= (length result) 3)))))
 

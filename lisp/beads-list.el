@@ -624,9 +624,7 @@ Only adds separators when in sectioned sort mode and
             (when (and prev-section (> section prev-section))
               (let* ((ov (make-overlay (line-beginning-position)
                                        (line-beginning-position)))
-                     (label (pcase section
-                              (1 (capitalize (beads--status-text "blocked")))
-                              (2 "Done")))
+                     (label (capitalize (beads--status-text (if (= section 1) "blocked" "closed"))))
                      (separator (propertize (format "\n  ── %s ──\n" label)
                                             'face 'shadow)))
                 (overlay-put ov 'before-string separator)

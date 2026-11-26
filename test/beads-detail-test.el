@@ -813,7 +813,7 @@
           (beads-detail--render issue))
         (let ((text (buffer-string)))
           (should (string-match-p "Parent:.*root" text))
-          (should (string-match-p "Subtasks:\n.*child.*Done task.*done" text))
+          (should (string-match-p "Subtasks:\n.*child.*Done task.*close" text))
           (should (string-match-p "^Dependents: *\n.*blocked" text))
           (should-not (string-match-p "Depends on:" text)))))))
 

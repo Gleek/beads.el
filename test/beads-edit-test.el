@@ -240,7 +240,7 @@
         (rpc-args nil))
     (cl-letf (((symbol-function 'completing-read)
                (lambda (_prompt _choices &rest _)
-                 "done"))
+                 "close"))
               ((symbol-function 'beads-client-update)
                (lambda (id field value)
                  (setq rpc-called t)

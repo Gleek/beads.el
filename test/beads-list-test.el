@@ -99,7 +99,7 @@
   "Test that beads--format-status formats closed status with face."
   (let ((issue '((status . "closed"))))
     (let ((result (beads--format-status issue)))
-      (should (equal result "done"))
+      (should (equal result "close"))
       (should (eq (get-text-property 0 'face result) 'beads-status-closed)))))
 
 (ert-deftest beads-list-test-format-status-blocked ()
@@ -311,7 +311,7 @@
     (let* ((entries (beads-list-entries issues))
            (entry (car entries))
            (columns (cadr entry)))
-      (should (equal columns [" " "feature" "P0" "done" "test" "Test" ""])))))
+      (should (equal columns [" " "feature" "P0" "close" "test" "Test" ""])))))
 
 (ert-deftest beads-list-test-format-type-icon ()
   "Known type icons expose the type name and fall back to text."

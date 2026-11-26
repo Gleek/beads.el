@@ -198,7 +198,7 @@ agent, role, and rig types:
     ("blocked" "block" beads-status-blocked)
     ("deferred" "defer" beads-status-deferred)
     ("hooked" "hook" beads-status-hooked)
-    ("closed" "done" beads-status-closed)))
+    ("closed" "close" beads-status-closed)))
 
 (defconst beads--issue-statuses (mapcar #'car beads--status-display)
   "Canonical issue statuses offered by the status selectors.")

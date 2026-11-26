@@ -454,6 +454,8 @@ refresh in this buffer."
   "Render ISSUES and READY-IDS for TOKEN, then fetch optional header stats.
 SILENT suppresses the success message."
   (beads-list--render issues ready-ids silent)
+  (when (eq (current-buffer) (window-buffer (selected-window)))
+    (beads-preview-trigger))
   (if beads-list-show-header-stats
       (beads-list--fetch
        token "stats" nil

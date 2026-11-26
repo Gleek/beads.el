@@ -905,7 +905,9 @@ When enabled, moving between issues automatically shows their details
 in an Emacs split.  This is useful for quickly reviewing multiple
 issues without pressing @samp{RET} each time.
 
-Customize the delay with @code{beads-preview-delay} (default: 0.1 seconds).
+The preview shows cached issue text immediately. Missing relationships and
+comments load in the background after @code{beads-preview-delay} seconds
+(default: 0.1).
 
 @node Hierarchy View
 @chapter Hierarchy View
@@ -1032,7 +1034,7 @@ Beads can automatically refresh to show external changes:
 @vindex beads-preview-delay
 
 @lisp
-(setq beads-preview-delay 0.1)  ; Seconds before preview appears
+(setq beads-preview-delay 0.1)  ; Idle seconds before fetching missing details
 @end lisp
 
 @node Project Integration
@@ -1308,8 +1310,6 @@ Verify the daemon is running
 @section Preview Not Updating
 
 @itemize
-@item
-Check @code{beads-preview-delay} setting
 @item
 Toggle preview mode off and on with @samp{P}
 @end itemize

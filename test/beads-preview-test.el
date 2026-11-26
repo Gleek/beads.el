@@ -5,7 +5,7 @@
 ;;
 ;; Test categories:
 ;; 1. Mode tests - test minor mode lifecycle (no daemon)
-;; 2. Timer tests - test idle timer management (mocked)
+;; 2. Timer tests - test deferred detail fetching (mocked)
 ;; 3. Keybinding tests - test mode activation keybindings (no daemon)
 ;; 4. Customization tests - test defcustom defaults
 
@@ -65,80 +65,14 @@
     (beads-preview-mode 1)
     (should (equal (cadr (assq 'beads-preview-mode minor-mode-alist)) " Preview"))))
 
-(ert-deftest beads-preview-test-mode-disable-cancels-timer ()
-  "Test that disabling mode cancels any pending timer."
-  (with-temp-buffer
-    (beads-list-mode)
-    (let ((timer-created nil))
-      (cl-letf (((symbol-function 'beads-preview--start-timer)
-                 (lambda (_issue)
-                   (setq timer-created t)
-                   (run-with-idle-timer 0.1 nil #'ignore)))
-                ((symbol-function 'beads-preview--cancel-timer)
-                 (lambda ()
-                   (setq timer-created nil))))
-        (beads-preview-mode 1)
-        (beads-preview-trigger)
-        (beads-preview-mode -1)
-        (should-not timer-created)))))
-
-;;; Timer tests (mocked)
-
-(ert-deftest beads-preview-test-start-timer-creates-timer ()
-  "Test that beads-preview--start-timer creates an idle timer."
+(ert-deftest beads-preview-test-disable-cancels-timer ()
+  "Disabling preview cancels pending detail work."
   (with-temp-buffer
     (beads-list-mode)
     (beads-preview-mode 1)
-    (let ((timer-created nil))
-      (cl-letf (((symbol-function 'run-with-idle-timer)
-                 (lambda (secs _repeat _function &rest _args)
-                   (setq timer-created secs)
-                   (timer-create))))
-        (beads-preview--start-timer '((id . "test-123")))
-        (should (numberp timer-created))
-        (should (>= timer-created 0))))))
-
-(ert-deftest beads-preview-test-cancel-timer-cancels-existing ()
-  "Test that beads-preview--cancel-timer cancels existing timer."
-  (with-temp-buffer
-    (beads-list-mode)
-    (beads-preview-mode 1)
-    (let ((timer (timer-create)))
-      (setq beads-preview--timer timer)
-      (should beads-preview--timer)
-      (beads-preview--cancel-timer)
-      (should-not beads-preview--timer))))
-
-(ert-deftest beads-preview-test-cancel-timer-no-timer ()
-  "Test that beads-preview--cancel-timer handles nil timer gracefully."
-  (with-temp-buffer
-    (beads-list-mode)
-    (beads-preview-mode 1)
-    (setq beads-preview--timer nil)
-    (beads-preview--cancel-timer)
+    (setq beads-preview--timer (run-with-idle-timer 60 nil #'ignore))
+    (beads-preview-mode -1)
     (should-not beads-preview--timer)))
-
-(ert-deftest beads-preview-test-timer-debouncing ()
-  "Test that starting a new timer cancels the previous one."
-  (with-temp-buffer
-    (beads-list-mode)
-    (beads-preview-mode 1)
-    (let ((cancel-count 0)
-          (timer-count 0))
-      (cl-letf (((symbol-function 'cancel-timer)
-                 (lambda (_timer)
-                   (setq cancel-count (1+ cancel-count))))
-                ((symbol-function 'run-with-idle-timer)
-                 (lambda (_secs _repeat _function &rest _args)
-                   (setq timer-count (1+ timer-count))
-                   (timer-create))))
-        (setq beads-preview--timer (timer-create))
-        (beads-preview--start-timer '((id . "test-1")))
-        (should (= cancel-count 1))
-        (should (= timer-count 1))
-        (beads-preview--start-timer '((id . "test-2")))
-        (should (= cancel-count 2))
-        (should (= timer-count 2))))))
 
 ;;; Keybinding tests (no daemon)
 
@@ -183,74 +117,84 @@
 
 ;;; Display tests (mocked, no daemon)
 
-(ert-deftest beads-preview-test-display-issue-mocked ()
-  "Test that beads-preview--display-issue creates preview buffer."
-  (let ((buffer-created nil))
-    (cl-letf (((symbol-function 'beads-client-show)
-               (lambda (_issue-id)
-                 '((id . "bd-test")
-                   (title . "Test Issue")
-                   (status . "open")
-                   (priority . 2)
-                   (issue_type . "task")
-                   (description . "Test description"))))
-              ((symbol-function 'display-buffer)
-               (lambda (buffer _action)
-                 (setq buffer-created buffer)
-                 buffer)))
-      (beads-preview--display-issue '((id . "bd-test")))
-      (should buffer-created)
-      (should (buffer-live-p buffer-created))
-      (kill-buffer buffer-created))))
+(ert-deftest beads-preview-test-renders-cached-row-immediately ()
+  "Preview movement renders cached text without calling bd or starting a timer."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (beads-list-mode)
+      (let ((row '((id . "bd-test") (title . "Cached title")
+                   (description . "Cached description")))
+            (beads-detail-use-vui nil))
+        (cl-letf (((symbol-function 'beads-list--get-issue-at-point)
+                   (lambda () row))
+                  ((symbol-function 'beads-client-show)
+                   (lambda (&rest _) (ert-fail "Synchronous fetch")))
+                  ((symbol-function 'beads-client-request-async)
+                   (lambda (&rest _) (ert-fail "Unnecessary background fetch"))))
+          (unwind-protect
+              (progn
+                (beads-preview-mode 1)
+                (should-not beads-preview--timer)
+                (with-current-buffer (get-buffer beads-detail--preview-buffer-name)
+                  (should (string-match-p "Cached description" (buffer-string))))
+                (setq row '((id . "bd-test") (title . "Refreshed title")))
+                (beads-preview-trigger)
+                (with-current-buffer (get-buffer beads-detail--preview-buffer-name)
+                  (should (string-match-p "Refreshed title" (buffer-string)))))
+            (beads-preview-mode -1)))))))
 
-(ert-deftest beads-preview-test-display-issue-error-handling ()
-  "A failed preview fetch can be retried for the same issue."
-  (let ((attempts 0))
-    (cl-letf (((symbol-function 'beads-client-show)
-               (lambda (_issue-id) (cl-incf attempts)
-                 (signal 'beads-client-error '("Test error"))))
-              ((symbol-function 'message) #'ignore))
-      (dotimes (_ 2) (beads-preview--display-issue '((id . "bd-test"))))
-      (should (= attempts 2)))))
-
-;;; Trigger tests (mocked)
-
-(ert-deftest beads-preview-test-trigger-only-in-list-mode ()
-  "Test that trigger only activates in beads-list-mode."
-  (with-temp-buffer
-    (let ((timer-started nil))
-      (cl-letf (((symbol-function 'beads-preview--start-timer)
-                 (lambda (_issue)
-                   (setq timer-started t))))
-        (beads-preview-trigger)
-        (should-not timer-started)))))
-
-(ert-deftest beads-preview-test-trigger-requires-mode-enabled ()
-  "Test that trigger requires beads-preview-mode to be enabled."
-  (with-temp-buffer
-    (beads-list-mode)
-    (let ((timer-started nil))
-      (cl-letf (((symbol-function 'beads-preview--start-timer)
-                 (lambda (_issue)
-                   (setq timer-started t))))
-        (beads-preview-trigger)
-        (should-not timer-started)))))
-
-(ert-deftest beads-preview-test-trigger-activates-when-enabled ()
-  "Test that trigger activates when mode is enabled."
-  (with-temp-buffer
-    (beads-list-mode)
-    (beads-preview-mode 1)
-    (let ((timer-started nil))
-      (cl-letf (((symbol-function 'beads-list--get-issue-at-point)
-                 (lambda () '((id . "test-1"))))
-                ((symbol-function 'beads-preview--cancel-timer)
-                 (lambda () nil))
-                ((symbol-function 'beads-preview--start-timer)
-                 (lambda (_issue)
-                   (setq timer-started t))))
-        (beads-preview-trigger)
-        (should timer-started)))))
+(ert-deftest beads-preview-test-hydrates-only-the-current-preview ()
+  "Fetch missing detail in the source directory and ignore superseded results."
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (beads-list-mode)
+      (setq default-directory temporary-file-directory)
+      (let ((row '((id . "bd-first") (title . "First row")
+                   (dependencies . [((issue_id . "bd-first")
+                                     (depends_on_id . "bd-parent") (type . "blocks"))])
+                   (comment_count . 1)))
+            (beads-detail-use-vui nil)
+            idle callback first-row)
+        (cl-letf (((symbol-function 'beads-list--get-issue-at-point)
+                   (lambda () row))
+                  ((symbol-function 'run-with-idle-timer)
+                   (lambda (_delay _repeat fn &rest args)
+                     (setq idle (cons fn args))
+                     (timer-create)))
+                  ((symbol-function 'beads-client-request-async)
+                   (lambda (operation args fn)
+                     (should (equal operation "show"))
+                     (should (equal args '((id . "bd-first") (include_comments . t))))
+                     (should (equal default-directory temporary-file-directory))
+                     (setq callback fn)
+                     nil)))
+          (unwind-protect
+              (progn
+                (beads-preview-mode 1)
+                (should-not callback)
+                (with-current-buffer (get-buffer beads-detail--preview-buffer-name)
+                  (should (string-match-p "First row" (buffer-string)))
+                  (should-not (alist-get 'dependencies beads-detail--current-issue)))
+                (with-temp-buffer
+                  (setq default-directory "/")
+                  (apply (car idle) (cdr idle)))
+                (should callback)
+                (setq first-row row
+                      row '((id . "bd-second") (title . "Second row")))
+                (beads-preview-trigger)
+                (funcall callback '((id . "bd-first") (title . "Old result")) nil)
+                (with-current-buffer (get-buffer beads-detail--preview-buffer-name)
+                  (should (string-match-p "Second row" (buffer-string))))
+                (setq row first-row)
+                (beads-preview-trigger)
+                (apply (car idle) (cdr idle))
+                (funcall callback '((id . "bd-first") (title . "First row")
+                                    (comments . [((text . "Loaded comment"))])) nil)
+                (with-current-buffer (get-buffer beads-detail--preview-buffer-name)
+                  (should (string-match-p "Loaded comment" (buffer-string)))))
+            (beads-preview-mode -1)))))))
 
 ;;; Cleanup tests
 

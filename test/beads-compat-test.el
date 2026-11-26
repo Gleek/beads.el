@@ -170,24 +170,6 @@
       (dolist (name '("*Beads Detail: state-fixture*" "*Beads Form: state-fixture*"))
         (when (get-buffer name) (kill-buffer name))))))
 
-(ert-deftest beads-compat-test-preview-retains-project-context ()
-  "An idle preview uses its originating project even after switching buffers."
-  (let ((source (generate-new-buffer " *beads-source*")) callback seen)
-    (unwind-protect
-        (progn
-          (with-current-buffer source
-            (setq default-directory "/tmp/")
-            (cl-letf (((symbol-function 'run-with-idle-timer)
-                       (lambda (_seconds _repeat fn &rest _args)
-                         (setq callback fn) nil)))
-                     (beads-preview--start-timer '((id . "test-1")))))
-          (with-temp-buffer
-            (cl-letf (((symbol-function 'beads-preview--display-issue)
-                       (lambda (_issue) (setq seen (list (current-buffer) default-directory)))))
-                     (funcall callback)))
-          (should (equal seen (list source "/tmp/"))))
-      (kill-buffer source))))
-
 (ert-deftest beads-compat-test-clearing-form-fields ()
   "Clearing assignment and external reference sends empty strings, not omitted nils."
   (let ((beads-form-use-vui nil) (beads-verbose nil))

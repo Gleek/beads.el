@@ -61,7 +61,11 @@
        (append (list "show" id)
                (when (beads-backend-cli-supports-option-p
                       "show" "--include-dependents" beads-backend-bd)
-                 '("--include-dependents")))))
+                 '("--include-dependents"))
+               (when (and (alist-get 'include_comments args)
+                          (beads-backend-cli-supports-option-p
+                           "show" "--include-comments" beads-backend-bd))
+                 '("--include-comments")))))
     ("ready"
      (beads-backend--build-cli-args "ready" args
                                     '(assignee priority limit sort parent)))

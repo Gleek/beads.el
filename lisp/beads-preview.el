@@ -41,8 +41,8 @@
 (defvar-local beads-preview--timer nil
   "Idle timer for debouncing preview updates.")
 
-(defvar-local beads-preview--current-issue-id nil
-  "Issue ID currently displayed in preview (deduplication).")
+(defvar-local beads-preview--source nil
+  "List buffer that owns this preview pane.")
 
 (define-minor-mode beads-preview-mode
   "Enable automatic issue preview as cursor moves in issue list."
@@ -52,16 +52,13 @@
       (progn
         (add-hook 'post-command-hook #'beads-preview-trigger nil t)
         (beads-preview-trigger))
-    (beads-preview--cancel-timer)
     (beads-preview--cleanup)
     (remove-hook 'post-command-hook #'beads-preview-trigger t)))
 
 (defun beads-preview-trigger ()
   "Trigger issue preview after cursor movement.
 Only active when in beads-list-mode with preview mode enabled."
-  (when (and beads-preview-mode
-             (derived-mode-p 'tabulated-list-mode)
-             (eq major-mode 'beads-list-mode))
+  (when (and beads-preview-mode (derived-mode-p 'beads-list-mode))
     (if-let ((issue (beads-list--get-issue-at-point)))
         (beads-preview--start-timer issue)
       (beads-preview--cancel-timer))))
@@ -87,24 +84,28 @@ Only active when in beads-list-mode with preview mode enabled."
 
 (defun beads-preview--display-issue (issue)
   "Fetch full issue data and display preview for ISSUE in side window."
-  (when issue
-    (let ((issue-id (alist-get 'id issue)))
-      (unless (equal issue-id beads-preview--current-issue-id)
-        (setq beads-preview--current-issue-id issue-id)
-        (condition-case err
-            (let ((full-issue (beads-client-show issue-id)))
-              (beads-detail-show full-issue))
-          (beads-client-error
-           (message "Preview failed: %s" (error-message-string err))))))))
+  (when-let* ((issue-id (alist-get 'id issue)))
+    (let ((source (current-buffer))
+          (preview (get-buffer beads-detail--preview-buffer-name)))
+      (condition-case err
+          (progn
+            (unless (and preview (get-buffer-window preview (selected-frame))
+                         (equal issue-id (buffer-local-value 'beads-detail--current-issue-id preview))
+                         (equal default-directory (buffer-local-value 'default-directory preview)))
+              (beads-detail-show (beads-client-show issue-id)))
+            (when-let* ((buffer (get-buffer beads-detail--preview-buffer-name)))
+              (with-current-buffer buffer (setq beads-preview--source source))))
+        (beads-client-error
+         (message "Preview failed: %s" (error-message-string err)))))))
 
 (defun beads-preview--cleanup ()
   "Full cleanup when preview mode is disabled."
   (beads-preview--cancel-timer)
-  (setq beads-preview--current-issue-id nil)
-  (when-let ((buf (get-buffer "*Beads Preview*")))
-    (when-let ((window (get-buffer-window buf)))
-      (delete-window window))
-    (kill-buffer buf)))
+  (when-let* ((buffer (get-buffer beads-detail--preview-buffer-name))
+              ((eq (current-buffer) (buffer-local-value 'beads-preview--source buffer))))
+    (if-let* ((window (get-buffer-window buffer t)))
+        (quit-window t window)
+      (kill-buffer buffer))))
 
 (provide 'beads-preview)
 ;;; beads-preview.el ends here

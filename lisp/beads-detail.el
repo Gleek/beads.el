@@ -151,7 +151,7 @@ Only applies when `beads-detail-use-vui' is non-nil."
 
 \\{beads-detail-mode-map}"
   (setq buffer-read-only t)
-  (setq truncate-lines nil)
+  (visual-line-mode 1)
   (beads-show-hint))
 
 (declare-function vui-mode "vui")
@@ -166,7 +166,7 @@ Inherits bindings from both `beads-detail-mode-map' and `vui-mode-map'.")
 Derives from `vui-mode' and inherits keybindings from `beads-detail-mode'.
 
 \\{beads-detail-vui-mode-map}"
-  (setq truncate-lines nil)
+  (visual-line-mode 1)
   (set-keymap-parent beads-detail-vui-mode-map
                      (make-composed-keymap beads-detail-mode-map vui-mode-map))
   (beads-show-hint))
@@ -178,14 +178,10 @@ Derives from `vui-mode' and inherits keybindings from `beads-detail-mode'.
   (evil-set-initial-state 'beads-detail-vui-mode 'normal)
   (evil-make-overriding-map beads-detail-vui-mode-map 'normal))
 
-(defun beads-detail-open (issue)
-  "Open ISSUE, reusing an existing detail window when possible.
-Creates a unique buffer per issue and focuses it.  Older issue buffers
-remain available for manual comparison in split windows."
+(defun beads-detail--populate-buffer (buffer issue)
+  "Render ISSUE in BUFFER using the calling workspace."
   (let* ((directory default-directory)
-         (id (alist-get 'id issue))
-         (buffer-name (format "*Beads Detail: %s*" id))
-         (buffer (get-buffer-create buffer-name)))
+         (id (alist-get 'id issue)))
     (with-current-buffer buffer
       (if beads-detail-use-vui
           (beads-detail--render-vui buffer issue)
@@ -197,7 +193,14 @@ remain available for manual comparison in split windows."
           (goto-char (point-min))))
       (setq default-directory directory
             beads-detail--current-issue-id id
-            beads-detail--current-issue issue))
+            beads-detail--current-issue issue))))
+
+(defun beads-detail-open (issue)
+  "Open ISSUE, reusing an existing detail window when possible.
+Creates a unique buffer per issue and focuses it.  Older issue buffers
+remain available for manual comparison in split windows."
+  (let ((buffer (get-buffer-create (format "*Beads Detail: %s*" (alist-get 'id issue)))))
+    (beads-detail--populate-buffer buffer issue)
     (let ((window (display-buffer buffer
                                   '((display-buffer-reuse-window
                                      display-buffer-reuse-mode-window
@@ -207,29 +210,18 @@ remain available for manual comparison in split windows."
       (when window
         (select-window window)))))
 
+(defconst beads-detail--preview-buffer-name "*Beads Preview*")
+
 (defun beads-detail-show (issue)
   "Display ISSUE in preview buffer (for preview mode).
 Uses a single reusable buffer in a side window without focusing.
 An existing preview window retains its size and position."
-  (let* ((directory default-directory)
-         (id (alist-get 'id issue))
-         (buffer (get-buffer-create "*Beads Preview*")))
-    (with-current-buffer buffer
-      (if beads-detail-use-vui
-          (beads-detail--render-vui buffer issue)
-        (unless (eq major-mode 'beads-detail-mode)
-          (beads-detail-mode))
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (beads-detail--render issue)
-          (goto-char (point-min))))
-      (setq default-directory directory
-            beads-detail--current-issue-id id
-            beads-detail--current-issue issue))
+  (let ((buffer (get-buffer-create beads-detail--preview-buffer-name)))
+    (beads-detail--populate-buffer buffer issue)
     (or (get-buffer-window buffer (selected-frame))
         (display-buffer buffer '((display-buffer-in-side-window)
                                  (side . right)
-                                 (window-width . 0.4))))))
+                                 (window-width . 0.55))))))
 
 (defun beads-detail--refresh-list-buffers ()
   "Refresh issue lists belonging to the current Beads workspace."

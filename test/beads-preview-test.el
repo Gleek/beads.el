@@ -204,13 +204,14 @@
       (kill-buffer buffer-created))))
 
 (ert-deftest beads-preview-test-display-issue-error-handling ()
-  "Test that display-issue handles RPC errors gracefully."
-  (cl-letf (((symbol-function 'beads-client-show)
-             (lambda (_issue-id)
-               (signal 'beads-client-error '("Test error"))))
-            ((symbol-function 'message)
-             (lambda (_format &rest _args) nil)))
-    (beads-preview--display-issue '((id . "bd-test")))))
+  "A failed preview fetch can be retried for the same issue."
+  (let ((attempts 0))
+    (cl-letf (((symbol-function 'beads-client-show)
+               (lambda (_issue-id) (cl-incf attempts)
+                 (signal 'beads-client-error '("Test error"))))
+              ((symbol-function 'message) #'ignore))
+      (dotimes (_ 2) (beads-preview--display-issue '((id . "bd-test"))))
+      (should (= attempts 2)))))
 
 ;;; Trigger tests (mocked)
 
@@ -254,10 +255,14 @@
 ;;; Cleanup tests
 
 (ert-deftest beads-preview-test-cleanup-kills-preview-buffer ()
-  "Test that cleanup kills the preview buffer."
-  (let ((preview-buf (get-buffer-create "*Beads Preview*")))
+  "Only the source list can close its preview."
+  (let ((preview-buf (get-buffer-create "*Beads Preview*"))
+        (source (current-buffer)))
     (unwind-protect
         (progn
+          (with-current-buffer preview-buf (setq beads-preview--source source))
+          (with-temp-buffer (beads-preview--cleanup))
+          (should (buffer-live-p preview-buf))
           (beads-preview--cleanup)
           (should-not (buffer-live-p preview-buf)))
       (when (buffer-live-p preview-buf)

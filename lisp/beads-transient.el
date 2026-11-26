@@ -719,7 +719,7 @@ Prompts for a search query and filters the list to matching issues."
     ("g" "Refresh" beads-list-refresh)
     ("RET" "View issue" beads-list-goto-issue)
     ("P" "Toggle preview" beads-preview-mode)
-    ("H" "Dependency tree" beads-hierarchy-show)
+    ("H" "Workspace hierarchy" beads-hierarchy-show)
     ("S" "Project stats" beads-stats)
     ("T" "Configure types" beads-types-edit)]
    ["Actions"
@@ -756,7 +756,7 @@ Prompts for a search query and filters the list to matching issues."
     ("g" "Refresh" beads-detail-refresh)
     ("P" "Go to parent" beads-detail-goto-parent)
     ("C" "View children" beads-detail-view-children)
-    ("H" "Dependency tree" beads-hierarchy-show)
+    ("H" "Workspace hierarchy" beads-hierarchy-show)
     ("S" "Project stats" beads-stats)]
    ["Edit"
     ("E" "Edit form" beads-detail-edit-form)

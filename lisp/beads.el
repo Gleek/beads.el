@@ -92,7 +92,7 @@ Hints are shown when entering beads modes to help with discoverability."
 (require 'beads-autoupdate)
 (require 'beads-project)
 
-(autoload 'beads-hierarchy-show "beads-hierarchy" "Display dependency tree." t)
+(autoload 'beads-hierarchy-show "beads-hierarchy" "Display the workspace hierarchy." t)
 
 ;;;###autoload
 (defun beads ()

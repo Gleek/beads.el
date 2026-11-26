@@ -150,7 +150,7 @@ With the built-in `:vc` keyword:
 | `s` | `beads-list-toggle-sort-mode` | Toggle sectioned/column sort |
 | `o` | `beads-list-cycle-sort` | Cycle through sort columns |
 | `O` | `beads-list-reverse-sort` | Reverse sort direction |
-| `H` | `beads-hierarchy-show` | Show dependency tree |
+| `H` | `beads-hierarchy-show` | Show the workspace hierarchy |
 | `P` | `beads-preview-mode` | Toggle preview mode |
 | `S` | `beads-stats` | Show project statistics |
 | `D` | `beads-delete-issue` | Delete issue (with confirmation) |
@@ -179,7 +179,7 @@ With the built-in `:vc` keyword:
 | `e l a` | `beads-detail-edit-label-add` | Add label |
 | `e l r` | `beads-detail-edit-label-remove` | Remove label |
 | `c` | `beads-detail-add-comment` | Add comment |
-| `H` | `beads-hierarchy-show` | Show dependency tree |
+| `H` | `beads-hierarchy-show` | Show the workspace hierarchy |
 | `P` | `beads-detail-goto-parent` | Navigate to parent issue |
 | `C` | `beads-detail-view-children` | View children in filtered list |
 | `D` | `beads-delete-issue` | Delete issue (with confirmation) |
@@ -299,12 +299,14 @@ their mechanical JSONL merge behavior.
 
 ### Hierarchy View (`beads-hierarchy-mode`)
 
-Show the full dependency tree for any issue, with ancestors above and descendants below.
-Press `H` from the list or detail view to open.
+Press `H` from the list or detail view to see all workspace issues grouped by
+parent in the same window. Point starts on the selected issue when available.
+Long titles stay on one row. Widen the window or scroll horizontally to read them.
 
 | Key | Command | Description |
 |-----|---------|-------------|
 | `RET` | `beads-hierarchy-goto-issue` | Open issue in detail view |
+| `SPC` | `beads-hierarchy-toggle-content` | Show or hide the current issue's text inline |
 | `TAB` | `beads-hierarchy-next` | Move to next issue |
 | `S-TAB` | `beads-hierarchy-previous` | Move to previous issue |
 | `g` | `beads-hierarchy-refresh` | Refresh tree |

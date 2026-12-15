@@ -84,14 +84,15 @@ If not in a project, opens the default beads list."
         (beads-list))
     (beads-list)))
 
+(defun beads-project--workspace-p (root)
+  "Return non-nil if ROOT has Beads metadata or a workspace redirect."
+  (let ((dir (expand-file-name ".beads/" root)))
+    (or (file-exists-p (expand-file-name "metadata.json" dir))
+        (file-exists-p (expand-file-name "redirect" dir)))))
+
 (defun beads-project--known-roots ()
   "Return known project roots with an initialized Beads workspace."
-  (seq-filter
-   (lambda (root)
-     (let ((dir (expand-file-name ".beads/" root)))
-       (or (file-exists-p (expand-file-name "metadata.json" dir))
-           (file-exists-p (expand-file-name "redirect" dir)))))
-   (project-known-project-roots)))
+  (seq-filter #'beads-project--workspace-p (project-known-project-roots)))
 
 ;;;###autoload
 (defun beads-switch-project (directory)

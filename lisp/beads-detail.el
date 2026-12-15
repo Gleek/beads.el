@@ -128,8 +128,11 @@ Only applies when `beads-detail-use-vui' is non-nil."
     map)
   "Keymap for edit commands in beads-detail-mode.")
 
+(declare-function beads-copy-link "beads")
+
 (defvar beads-detail-mode-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "y") #'beads-copy-link)
     (define-key map (kbd "g") #'beads-detail-refresh)
     (define-key map (kbd "q") #'quit-window)
     (define-key map (kbd "e") beads-detail-edit-map)

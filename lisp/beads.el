@@ -50,6 +50,11 @@
 ;;; Code:
 
 (require 'vui)
+(require 'url-util)
+(require 'thingatpt)
+
+(defvar org-protocol-protocol-alist)
+(declare-function org-protocol-parse-parameters "org-protocol")
 
 (defgroup beads nil
   "Beads issue tracker."
@@ -64,11 +69,11 @@ Hints are shown when entering beads modes to help with discoverability."
 
 (defvar beads-hints-alist
   '((beads-list-mode
-     . "? menu | RET open | e <key> edit | f <key> filter | E form | P preview | q quit")
+     . "? menu | RET open | y copy link | e <key> edit | f <key> filter | E form | P preview | q quit")
     (beads-list-mode-preview
      . "↑↓ browse | RET open | e/E edit | P/q exit preview | ? menu")
     (beads-detail-mode
-     . "? menu | e <key> edit | E form | g refresh | q quit")
+     . "? menu | y copy link | e <key> edit | E form | g refresh | q quit")
     (beads-form-mode
      . "TAB next | C-c C-c save | C-c C-k cancel"))
   "Alist of mode symbols to hint strings.")
@@ -99,6 +104,83 @@ Hints are shown when entering beads modes to help with discoverability."
   "Open the Beads issue tracker."
   (interactive)
   (beads-list))
+
+(defconst beads-link--prefix "org-protocol://beads?")
+(defconst beads-link--id-regexp "\\`[A-Za-z0-9][A-Za-z0-9_.-]*\\'")
+
+(defun beads-link--valid-id-p (id)
+  (and (stringp id) (string-match-p beads-link--id-regexp id)))
+
+;;;###autoload
+(defun beads-copy-link ()
+  "Copy a URL for the issue at point in the Beads list or detail."
+  (interactive)
+  (let* ((id (or beads-detail--current-issue-id
+                 (and (derived-mode-p 'beads-list-mode)
+                      (tabulated-list-get-id))))
+         (project (unless (file-remote-p default-directory) (project-current)))
+         (root (and project (expand-file-name (project-root project))))
+         (workspace (and root (locate-dominating-file
+                               default-directory #'beads-project--workspace-p))))
+    (unless (beads-link--valid-id-p id)
+      (user-error "No linkable Beads issue at point"))
+    (unless (and workspace
+                 (file-equal-p root workspace)
+                 (not (getenv "BEADS_DIR")))
+      (user-error "Cannot link an issue outside the current project's Beads workspace"))
+    (project-remember-project project)
+    (kill-new (concat beads-link--prefix "id=" id
+                      "&project=" (url-hexify-string root)))
+    (message "Copied Beads link for %s" id)))
+
+;;;###autoload
+(defun beads-open-link (url)
+  "Open the Beads issue named by URL, regardless of the current buffer."
+  (interactive
+   (let ((at-point (thing-at-point-url-at-point)))
+     (list (read-string "Beads URL: " nil nil
+                        (if (and at-point (string-prefix-p beads-link--prefix at-point))
+                            at-point
+                          (and kill-ring (current-kill 0 t)))))))
+  (unless (and (string-prefix-p beads-link--prefix url)
+               (string-match-p
+                "\\`id=[A-Za-z0-9_.-]+&project=\\(?:[A-Za-z0-9_.~/-]\\|%[[:xdigit:]][[:xdigit:]]\\)+\\'"
+                (substring url (length beads-link--prefix))))
+    (user-error "Malformed Beads URL"))
+  (require 'org-protocol)
+  (beads-link--follow
+   (org-protocol-parse-parameters
+    (substring url (length beads-link--prefix)) t)))
+
+;;;###autoload
+(defun beads-link--follow (parameters)
+  "Open the exact issue named by Org Protocol PARAMETERS."
+  (pcase parameters
+    (`(:id ,id :project ,path)
+     (unless (and (beads-link--valid-id-p id) (stringp path))
+       (user-error "Malformed Beads URL"))
+     ;; Match the decoded path against trusted roots before using it for I/O.
+     (let ((root (seq-find
+                  (lambda (known)
+                    (and (not (file-remote-p known))
+                         (equal path (expand-file-name known))))
+                  (project-known-project-roots))))
+       (unless (and root (beads-project--workspace-p root))
+         (user-error "Beads link points outside known local Beads projects"))
+       (let* ((default-directory (file-name-as-directory (expand-file-name root)))
+              (process-environment (copy-sequence process-environment)))
+         (setenv "BEADS_DIR" nil)
+         (let ((issue (beads-backend-cli-execute "show" `((id . ,id)))))
+           (unless (equal id (alist-get 'id issue))
+             (user-error "Beads issue %s was not found by exact ID" id))
+           (beads-detail-open issue)))))
+    (_ (user-error "Malformed Beads URL")))
+  nil)
+
+;;;###autoload
+(with-eval-after-load 'org-protocol
+  (add-to-list 'org-protocol-protocol-alist
+               '("Beads" :protocol "beads" :function beads-link--follow)))
 
 (provide 'beads)
 ;;; beads.el ends here

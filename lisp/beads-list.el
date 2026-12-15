@@ -292,9 +292,12 @@ Used to ensure refresh uses the correct project context.")
     map)
   "Keymap for edit commands in beads-list-mode.")
 
+(declare-function beads-copy-link "beads")
+
 (defvar beads-list-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
+    (define-key map (kbd "y") #'beads-copy-link)
     (define-key map (kbd "g") #'beads-list-refresh)
     (define-key map (kbd "RET") #'beads-list-goto-issue)
     (define-key map (kbd "c") #'beads-create-issue)

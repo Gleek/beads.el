@@ -122,6 +122,12 @@ With the built-in `:vc` keyword:
 - `M-x beads-lint` - Show issues missing required template sections
 - `M-x beads-create-issue-preview` - Create issue with preview
 
+Press `y` on an issue in the list or detail view to copy its project-qualified
+URL. Run `M-x beads-open-link` from any buffer. It offers the Beads URL at
+point or the last kill-ring entry as the default. Links resolve only against local projects known to project.el.
+Copying a link remembers its project. On systems that already send
+`org-protocol://` URLs to Emacs, the same link works from other apps.
+
 ## Keybindings
 
 ### List Mode (`beads-list-mode`)

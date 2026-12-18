@@ -30,6 +30,8 @@
 (require 'beads-edit)
 (require 'beads-filter)
 (require 'seq)
+(require 'json)
+(require 'parse-time)
 
 (declare-function vui-mount "vui")
 (declare-function vui-component "vui")
@@ -182,22 +184,162 @@ Derives from `vui-mode' and inherits keybindings from `beads-detail-mode'.
   (evil-set-initial-state 'beads-detail-vui-mode 'normal)
   (evil-make-overriding-map beads-detail-vui-mode-map 'normal))
 
-(defun beads-detail--populate-buffer (buffer issue)
-  "Render ISSUE in BUFFER using the calling workspace."
-  (let* ((directory default-directory)
-         (id (alist-get 'id issue)))
+(defconst beads-detail--preview-buffer-name "*Beads Preview*")
+
+(defvar-local beads-detail--request nil)
+
+(defun beads-detail--cancel-request ()
+  (beads-backend-cancel beads-detail--request)
+  (setq beads-detail--request nil))
+
+(defun beads-detail--event-fields (value)
+  (when (and (stringp value) (string-prefix-p "{" value))
+    (ignore-errors (json-parse-string value :object-type 'alist))))
+
+(defun beads-detail--event-status (value)
+  (when (stringp value)
+    (let ((status (or (alist-get 'status (beads-detail--event-fields value)) value)))
+      (when (and (stringp status) (string-match-p "\\`[a-z_]+\\'" status))
+        (beads--status-text status)))))
+
+(defun beads-detail--event-summary (event)
+  (let ((kind (alist-get 'event_type event)))
+    (pcase kind
+      ("status_changed"
+       (let ((before (beads-detail--event-status (alist-get 'old_value event)))
+             (after (beads-detail--event-status (alist-get 'new_value event))))
+         (if (and before after)
+             (format "Status: %s → %s" before after)
+           "Status changed")))
+      ("updated"
+       (let* ((patch (beads-detail--event-fields (alist-get 'new_value event)))
+              (fields (seq-filter (lambda (field) (assq field patch))
+                                  '(title description design acceptance_criteria notes
+                                    assignee priority issue_type due_at defer_until))))
+         (if fields
+             (concat "Updated " (mapconcat (lambda (field)
+                                             (replace-regexp-in-string "_" " " (symbol-name field)))
+                                           fields ", "))
+           "Updated")))
+      ((or "label_added" "label_removed")
+       (let ((comment (alist-get 'comment event)))
+         (if (and (stringp comment)
+                  (string-match "\\`\\(?:Added\\|Removed\\) label: \\([[:alnum:]_./:-]+\\)\\'" comment))
+             (format "Label %s: %s" (if (equal kind "label_added") "added" "removed")
+                     (match-string 1 comment))
+           (if (equal kind "label_added") "Label added" "Label removed"))))
+      ((or "created" "closed" "reopened") (capitalize kind))
+      ("commented" "Comment added")
+      ("dependency_added" "Dependency added")
+      ("dependency_removed" "Dependency removed")
+      (_ "Issue changed"))))
+
+(defun beads-detail--history-node (unicode connected)
+  "Return an event node, drawing the line through it when CONNECTED."
+  (cond
+   ((not unicode) "*")
+   (connected (compose-string (copy-sequence "│●") nil nil '(?│ (mc . mc) ?●)))
+   (t "●")))
+
+(defun beads-detail--history-text (events error)
+  "Return a newest-first summary of audit EVENTS or a fallback for ERROR."
+  (cond
+   (error "Audit history unavailable.")
+   ((null events) "No audit events recorded.")
+   (t
+    (let* ((beads-created-date-format 'relative)
+           (unicode (seq-every-p #'char-displayable-p "│●→"))
+           (rows (mapcar
+                  (lambda (event)
+                    (cons (or (ignore-errors
+                                (date-to-time (alist-get 'created_at event))) 0)
+                          event))
+                  ;; Keep the existing order for equal timestamps.
+                  (reverse events)))
+           (ordered (seq-sort (lambda (a b) (time-less-p (car b) (car a))) rows))
+           (connected (cdr ordered))
+           (node (beads-detail--history-node unicode connected))
+           (continuation (if connected (if unicode "│" "|") " "))
+           ;; Redisplay aligns these spaces even in proportional fonts.
+           (event-column 13)
+           (actor-column 44)
+           (event-gap (propertize " " 'display `(space :align-to ,event-column)))
+           (actor-gap (propertize " " 'display `(space :align-to ,actor-column))))
+      (mapconcat
+       (lambda (row)
+         (let* ((event (cdr row))
+                (timestamp (alist-get 'created_at event))
+                (age (if (equal (car row) 0) "Unknown time"
+                       (propertize (beads--format-created-date timestamp)
+                                   'help-echo timestamp)))
+                (actor (or (alist-get 'actor event) "Unknown actor"))
+                (summary (beads-detail--event-summary event)))
+           (propertize
+            (concat node " " age event-gap " "
+                    (if unicode summary
+                      (replace-regexp-in-string "→" "->" summary))
+                    (when (> (string-width summary) (- actor-column event-column 1))
+                      (concat "\n" continuation))
+                    actor-gap " "
+                    (string-trim (replace-regexp-in-string "[[:cntrl:]]" " " actor)))
+            'wrap-prefix (concat continuation "   "))))
+       ordered
+       "\n")))))
+
+(defun beads-detail--draw (issue timeline)
+  "Redraw ISSUE and optional TIMELINE, preserving point and window start."
+  (let* ((saved-point (point))
+         (window (get-buffer-window (current-buffer) t))
+         (saved-window-point (and window (window-point window)))
+         (saved-start (and window (window-start window))))
+    (if (derived-mode-p 'beads-detail-vui-mode)
+        (beads-detail--render-vui (current-buffer) issue timeline)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (beads-detail--render issue)
+        (when timeline
+          (insert "\n" (propertize "Timeline:\n\n" 'face 'beads-detail-header-face)
+                  timeline "\n"))))
+    (goto-char (min saved-point (point-max)))
+    (when (window-live-p window)
+      (set-window-point window (min saved-window-point (point-max)))
+      (set-window-start window (min saved-start (point-max)) t))))
+
+(defun beads-detail--load-history (issue)
+  (let ((buffer (current-buffer)) process)
+    (condition-case nil
+        (setq process
+              (beads-backend-cli-execute-async
+               "history" `((id . ,(alist-get 'id issue)))
+               (lambda (events error)
+                 (when (buffer-live-p buffer)
+                   (with-current-buffer buffer
+                     (when (eq process beads-detail--request)
+                       (setq beads-detail--request nil)
+                       (beads-detail--draw issue (beads-detail--history-text events error))))))))
+      (error (beads-detail--draw issue (beads-detail--history-text nil t))))
+    (setq beads-detail--request process)))
+
+(defun beads-detail--populate-buffer (buffer issue &optional preview refresh)
+  "Render ISSUE in BUFFER using the calling workspace.
+Skip audit history for PREVIEW and keep the current view type on REFRESH."
+  (let ((directory default-directory)
+        (preview (or preview (equal (buffer-name buffer) beads-detail--preview-buffer-name))))
     (with-current-buffer buffer
-      (if beads-detail-use-vui
-          (beads-detail--render-vui buffer issue)
-        (unless (eq major-mode 'beads-detail-mode)
-          (beads-detail-mode))
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (beads-detail--render issue)
-          (goto-char (point-min))))
+      (beads-detail--cancel-request)
+      (unless refresh
+        (let ((mode (if beads-detail-use-vui #'beads-detail-vui-mode #'beads-detail-mode)))
+          (unless (eq major-mode mode)
+            (funcall mode))))
+      (add-hook 'kill-buffer-hook #'beads-detail--cancel-request nil t)
+      (add-hook 'change-major-mode-hook #'beads-detail--cancel-request nil t)
       (setq default-directory directory
-            beads-detail--current-issue-id id
-            beads-detail--current-issue issue))))
+            beads-detail--current-issue-id (alist-get 'id issue)
+            beads-detail--current-issue issue)
+      (beads-detail--draw issue (unless preview "Loading audit history…"))
+      (unless refresh (goto-char (point-min)))
+      (unless preview
+        (beads-detail--load-history issue)))))
 
 (defun beads-detail-open (issue)
   "Open ISSUE, reusing an existing detail window when possible.
@@ -214,14 +356,12 @@ remain available for manual comparison in split windows."
       (when window
         (select-window window)))))
 
-(defconst beads-detail--preview-buffer-name "*Beads Preview*")
-
 (defun beads-detail-show (issue)
   "Display ISSUE in preview buffer (for preview mode).
 Uses a single reusable buffer in a regular split without focusing.
 An existing preview window retains its size and position."
   (let ((buffer (get-buffer-create beads-detail--preview-buffer-name)))
-    (beads-detail--populate-buffer buffer issue)
+    (beads-detail--populate-buffer buffer issue t)
     (or (get-buffer-window buffer (selected-frame))
         (display-buffer buffer '((display-buffer-pop-up-window display-buffer-below-selected)
                                  (inhibit-same-window . t)
@@ -244,24 +384,14 @@ An existing preview window retains its size and position."
   (interactive)
   (unless beads-detail--current-issue-id
     (user-error "No issue to refresh"))
-  (let ((saved-point (point))
-        (saved-start (window-start))
-        (buffer (current-buffer)))
-    (condition-case err
-        (let ((issue (beads-client-show beads-detail--current-issue-id)))
-          (setq beads-detail--current-issue issue)
-          (if (derived-mode-p 'beads-detail-vui-mode)
-              (beads-detail--render-vui buffer issue)
-            (let ((inhibit-read-only t))
-              (erase-buffer)
-              (beads-detail--render issue)))
-          (goto-char (min saved-point (point-max)))
-          (when-let ((win (get-buffer-window buffer)))
-            (set-window-start win (min saved-start (point-max))))
-          (beads-detail--refresh-list-buffers)
-          (message "Refreshed issue %s" beads-detail--current-issue-id))
-      (beads-client-error
-       (message "Failed to refresh issue: %s" (error-message-string err))))))
+  (condition-case err
+      (let ((issue (beads-client-show beads-detail--current-issue-id)))
+        (beads-detail--populate-buffer
+         (current-buffer) issue (equal (buffer-name) beads-detail--preview-buffer-name) t)
+        (beads-detail--refresh-list-buffers)
+        (message "Refreshed issue %s" beads-detail--current-issue-id))
+    (beads-client-error
+     (message "Failed to refresh issue: %s" (error-message-string err)))))
 
 (defun beads-detail--require-issue ()
   "Return current issue or signal error."
@@ -456,8 +586,8 @@ Uses CLI fallback since RPC does not support comment_add."
     (require 'beads-form)
     (beads-form-open issue)))
 
-(defun beads-detail--render-vui (buffer issue)
-  "Render ISSUE into BUFFER using vui.el components."
+(defun beads-detail--render-vui (buffer issue &optional timeline)
+  "Render ISSUE and optional TIMELINE in BUFFER using vui.el."
   (require 'beads-vui)
   (with-current-buffer buffer
     (unless (derived-mode-p 'beads-detail-vui-mode)
@@ -465,6 +595,7 @@ Uses CLI fallback since RPC does not support comment_add."
   (save-window-excursion
     (vui-mount (vui-component 'beads-vui-detail-view
                               :issue issue
+                              :timeline timeline
                               :on-refresh #'beads-detail-refresh
                               :editable beads-detail-vui-editable)
                (buffer-name buffer))))

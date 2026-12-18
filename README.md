@@ -128,6 +128,11 @@ point or the last kill-ring entry as the default. Links resolve only against loc
 Copying a link remembers its project. On systems that already send
 `org-protocol://` URLs to Emacs, the same link works from other apps.
 
+The issue detail view ends with an audit timeline, newest event first, on
+versions of `bd` that support `bd history --events`. It loads in the background and updates
+when you refresh the issue with `g`. Hover over an event’s age to see its
+exact timestamp.
+
 ## Keybindings
 
 ### List Mode (`beads-list-mode`)

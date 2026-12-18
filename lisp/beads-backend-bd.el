@@ -66,6 +66,11 @@
                           (beads-backend-cli-supports-option-p
                            "show" "--include-comments" beads-backend-bd))
                  '("--include-comments")))))
+    ("history"
+     (let ((id (alist-get 'id args)))
+       (unless (and (stringp id) (not (string-prefix-p "-" id)))
+         (signal 'beads-backend-error '("Invalid issue ID for history")))
+       (list "history" "--events" "--limit" "0" id)))
     ("ready"
      (beads-backend--build-cli-args "ready" args
                                     '(assignee priority limit sort parent)))
@@ -183,7 +188,7 @@
    :supports-daemon #'beads-backend-bd--supports-daemon-p
    :socket-name "bd.sock"
    :daemon-start-args '("daemon" "start" "--foreground")
-   :supported-ops '("health" "list" "show" "ready" "create" "update" "close"
+   :supported-ops '("health" "list" "show" "history" "ready" "create" "update" "close"
                      "delete" "stats" "count" "dep_add" "dep_remove" "dep_tree"
                      "label_add" "label_remove" "get_mutations" "types"
                      "config_get" "config_set" "config_unset"

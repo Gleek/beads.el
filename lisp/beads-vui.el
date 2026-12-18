@@ -344,7 +344,7 @@ When EDITABLE is non-nil, show edit buttons. ON-REFRESH called after edits."
 
 ;;; Main detail view component
 
-(vui-defcomponent beads-vui-detail-view (issue &key on-refresh editable)
+(vui-defcomponent beads-vui-detail-view (issue &key on-refresh editable timeline)
   "Complete detail view for ISSUE.
 ON-REFRESH is called after edits.
 When EDITABLE is non-nil, show inline edit buttons."
@@ -377,7 +377,11 @@ When EDITABLE is non-nil, show inline edit buttons."
                     :editable editable
                     :on-refresh on-refresh)
      (vui-component 'beads-vui-relationships :issue issue)
-     (vui-component 'beads-vui-comments :issue issue))))
+     (vui-component 'beads-vui-comments :issue issue)
+     (when timeline
+       (vui-vstack
+        (vui-component 'beads-vui-section-header :title "Timeline")
+        (vui-text timeline))))))
 
 ;;; Form components
 
